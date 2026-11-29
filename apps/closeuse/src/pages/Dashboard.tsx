@@ -326,7 +326,7 @@ export default function Dashboard({ workspaceId, teamId, closeuseId }: Dashboard
             onChangeStatus={(status, extras?: CloseuseUpdateExtras) =>
               updateCloseuseStatus(order.id, status, extras)
             }
-            onAssignLivreur={(livreurId) => assignLivreur(order.id, livreurId)}
+            onAssignLivreur={(livreurId, instructions) => assignLivreur(order.id, livreurId, instructions)}
           />
         ))}
       </main>

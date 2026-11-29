@@ -1,4 +1,11 @@
-import { extractMapAndLocation, extractNotesAndAddress, calculateOrderPricing, extractQuantityAndItems } from "./azifyGateway";
+import {
+  extractMapAndLocation,
+  extractNotesAndAddress,
+  calculateOrderPricing,
+  extractQuantityAndItems,
+  resolveClientName,
+  cleanProductTitleRaw,
+} from "./azifyGateway";
 import * as crypto from "crypto";
 import * as admin from "firebase-admin";
 import { onRequest } from "firebase-functions/v2/https";
@@ -90,10 +97,11 @@ const ALL_AFRICAN_PREFIXES = Array.from(new Set(Object.values(AFRICAN_DIAL_CODES
   (a, b) => b.length - a.length
 );
 
-function cleanAfricanPhone(raw: string, defaultCountry = "TG"): string {
+export function cleanAfricanPhone(raw: string, defaultCountry = "TG"): string {
   const s = String(raw || "").trim();
   if (!s || s === "Non renseigné") return "";
 
+  const hadPlus = s.startsWith("+");
   let digits = s.replace(/[^\d]/g, "");
   if (!digits) return "";
 
@@ -101,23 +109,29 @@ function cleanAfricanPhone(raw: string, defaultCountry = "TG"): string {
     digits = digits.slice(2);
   }
 
-  // Détection d'un double indicatif involontaire (ex: 228 + 22966860045)
+  // Détection d'un double indicatif involontaire (ex: 228 + 22891416364 ou 228 + 22966860045)
   for (const p1 of ALL_AFRICAN_PREFIXES) {
     if (digits.startsWith(p1)) {
       const sub = digits.slice(p1.length);
       for (const p2 of ALL_AFRICAN_PREFIXES) {
-        if (sub.startsWith(p2) && sub.length >= 8 + p2.length) {
+        if (sub.startsWith(p2) && sub.length >= 7) {
           return `+${sub}`;
         }
       }
     }
   }
 
-  // Si le numéro commence déjà par un indicatif africain reconnu
+  // Si le numéro commence déjà par un indicatif africain reconnu (ex: 228 + 7 ou 8 chiffres)
   for (const p of ALL_AFRICAN_PREFIXES) {
-    if (digits.startsWith(p) && digits.length >= 8 + p.length) {
+    const minNationalDigits = (p === "228" || p === "241") ? 7 : 8;
+    if (digits.startsWith(p) && digits.length >= minNationalDigits + p.length) {
       return `+${digits}`;
     }
+  }
+
+  // Si la saisie originale comportait déjà un '+' ou '00' international, ne jamais re-préfixer
+  if (hadPlus && digits.length >= 8) {
+    return `+${digits}`;
   }
 
   const defaultDial = AFRICAN_DIAL_CODES[defaultCountry.toUpperCase()] || "228";
@@ -893,26 +907,25 @@ export const shopifyWebhook = onRequest(
       const { normalized: phoneNormalized } = normalizePhoneE164(rawPhone, countryCode);
 
       // Nom du client
-      const clientName =
-        String(root.clientName || root.customerName || root.fullName || "").trim() ||
-        [shipping.first_name, shipping.last_name].filter(Boolean).join(" ").trim() ||
-        [customer.first_name, customer.last_name].filter(Boolean).join(" ").trim() ||
-        String(root.name || "").replace(/^#\d+/, "").trim() ||
-        "Client COD";
+      const clientName = resolveClientName(root, city ? `Client (${city})` : "Client");
 
       // Montant et devise
-      const rawAmount = root.amount ?? root.totalPrice ?? root.total_price ?? root.total ?? root.price ?? "0";
-      const amount = parseFloat(String(rawAmount).replace(/[^\d.-]/g, "")) || 0;
+      let rawAmount = root.amount ?? root.totalPrice ?? root.total_price ?? root.total ?? root.price ?? "0";
+      let amount = parseFloat(String(rawAmount).replace(/[^\d.-]/g, "")) || 0;
+      if (amount <= 0 && Array.isArray(root.line_items) && root.line_items.length > 0) {
+        amount = root.line_items.reduce(
+          (sum: number, it: any) => sum + (Number(it.price || 0) * Number(it.quantity || 1)),
+          0
+        );
+      }
       const currency = String(root.currency || root.devise || connection.currency || "XOF").toUpperCase();
 
       // Produits
-      let product = "Produit COD";
-      if (typeof root.product === "string" && root.product.trim()) {
-        product = root.product.trim();
-      } else if (Array.isArray(root.line_items) && root.line_items.length > 0) {
-        product = root.line_items.map((item: any) => `${item.quantity || 1}x ${item.title || item.name || "Produit"}`).join(", ");
-      } else if (Array.isArray(root.items) && root.items.length > 0) {
-        product = root.items.map((item: any) => `${item.quantity || 1}x ${item.title || item.name || "Produit"}`).join(", ");
+      let product = cleanProductTitleRaw(root.product || root.productTitle, root);
+      if ((!product || product === "Article COD") && Array.isArray(root.line_items) && root.line_items.length > 0) {
+        product = root.line_items.map((item: any) => `${item.quantity || 1}x ${item.title || item.name || "Article"}`).join(", ");
+      } else if ((!product || product === "Article COD") && Array.isArray(root.items) && root.items.length > 0) {
+        product = root.items.map((item: any) => `${item.quantity || 1}x ${item.title || item.name || "Article"}`).join(", ");
       }
 
       // Quantité

@@ -23,6 +23,7 @@ export interface CloseuseUpdateExtras {
   rescheduleReason?: string | null;
   livreurId?: string | null;
   closeuseId?: string | null;
+  instructionsLivreur?: string | null;
 }
 
 export interface LivreurUpdateExtras {
@@ -61,6 +62,12 @@ export function useUpdateOrderStatus(workspaceId: string) {
       }
       if (extras.fieldNote !== undefined) {
         payload.fieldNote = extras.fieldNote;
+      }
+      if (extras.instructionsLivreur !== undefined) {
+        payload.instructionsLivreur = extras.instructionsLivreur;
+        if (!payload.fieldNote && extras.instructionsLivreur) {
+          payload.fieldNote = extras.instructionsLivreur;
+        }
       }
       if (extras.rescheduleReason !== undefined) {
         payload.rescheduleReason = extras.rescheduleReason;
@@ -127,23 +134,20 @@ export function useUpdateOrderStatus(workspaceId: string) {
   );
 
   const assignLivreur = useCallback(
-    async (orderId: string, livreurId: string) => {
+    async (orderId: string, livreurId: string, instructionsLivreur?: string | null) => {
       const db = getDb();
       const ref = doc(db, "workspaces", workspaceId, "orders", orderId);
-      // "recu" = statut initial livreur dès l'assignation, apparaît
-      // immédiatement dans l'onglet "À livrer" côté app Livreur.
-      // Note : pas de "timestamps.assignedToLivreur" ici -- les regles
-      // Firestore n'autorisent la closeuse qu'a modifier les cles
-      // top-level ['statutCloseuse','callInProgress','livreurId',
-      // 'statutLivreur']. Ecrire un champ nested "timestamps.xxx" fait
-      // apparaitre "timestamps" comme cle top-level modifiee dans
-      // affectedKeys(), ce qui fait echouer le hasOnly() et bloque
-      // TOUTE l'ecriture (livreurId inclus). Les timestamps restent
-      // geres cote Cloud Function, comme partout ailleurs dans le projet.
-      await updateDoc(ref, {
+      const updatePayload: Record<string, unknown> = {
         livreurId,
         statutLivreur: "recu",
-      });
+      };
+      if (instructionsLivreur !== undefined) {
+        updatePayload.instructionsLivreur = instructionsLivreur;
+        if (instructionsLivreur) {
+          updatePayload.fieldNote = instructionsLivreur;
+        }
+      }
+      await updateDoc(ref, updatePayload);
     },
     [workspaceId]
   );

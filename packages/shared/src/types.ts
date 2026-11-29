@@ -146,6 +146,17 @@ export interface Order {
   previousRejectionsCount?: number;
   rejectionReason?: string | null; // motif rapide choisi lors d'un rejet / injoignable
   fieldNote?: string | null; // note terrain libre (closeuse : rejet, injoignable, rappel)
+  instructionsLivreur?: string | null; // instructions spécifiques transmises au livreur lors de l'appel de confirmation
+  previousCloseuseId?: string | null; // ID de la closeuse précédente si réattribuée pour inactivité
+  previousLivreurId?: string | null; // ID du livreur précédent si rééquilibré pour surplus
+  reassignmentHistory?: Array<{
+    fromUserId?: string;
+    toUserId?: string;
+    role?: string;
+    reason: string;
+    timestamp: number;
+    previousNote?: string;
+  }>;
   rescheduleReason?: string | null; // raison de programmation/relance (closeuse)
   deliveryFailureReason?: string | null; // motif structuré échec terrain (livreur)
   deliveryFieldNote?: string | null; // note terrain libre (livreur : pas de porte, refus, cash manquant...)

@@ -5,6 +5,7 @@ import {
   Check,
   Clock,
   MapPin,
+  MessageSquare,
   MessageSquareText,
   Phone,
   RefreshCw,
@@ -38,7 +39,7 @@ interface OrderCardProps {
   onCall: () => void;
   onEndCall: () => void;
   onChangeStatus: (status: CloseuseStatus, extras?: CloseuseUpdateExtras) => void;
-  onAssignLivreur: (livreurId: string) => void;
+  onAssignLivreur: (livreurId: string, instructions?: string | null) => void;
 }
 
 const STATUS_BADGE_CLASS: Record<CloseuseStatus, string> = {
@@ -214,6 +215,7 @@ export default function OrderCard({
   // Dialog states
   const [livreurDialogMode, setLivreurDialogMode] = useState<"confirm" | "reassign" | null>(null);
   const [modalLivreurId, setModalLivreurId] = useState("");
+  const [instructionsLivreur, setInstructionsLivreur] = useState(order.instructionsLivreur || order.fieldNote || "");
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [customDateTime, setCustomDateTime] = useState("");
   const [rescheduleReason, setRescheduleReason] = useState("");
@@ -249,15 +251,21 @@ export default function OrderCard({
         ? activeLivreurs[0].id
         : "";
     setModalLivreurId(initial);
+    setInstructionsLivreur(order.instructionsLivreur || order.fieldNote || "");
     setLivreurDialogMode(mode);
   };
 
   const commitLivreurPicker = () => {
     if (!modalLivreurId) return;
+    const cleanInstructions = instructionsLivreur.trim();
     if (livreurDialogMode === "confirm") {
-      onChangeStatus("en_cours", { livreurId: modalLivreurId });
+      onChangeStatus("en_cours", {
+        livreurId: modalLivreurId,
+        instructionsLivreur: cleanInstructions || null,
+        fieldNote: cleanInstructions || undefined,
+      });
     } else if (livreurDialogMode === "reassign") {
-      onAssignLivreur(modalLivreurId);
+      onAssignLivreur(modalLivreurId, cleanInstructions || null);
     }
     setLivreurDialogMode(null);
     setModalLivreurId("");
@@ -628,6 +636,51 @@ export default function OrderCard({
               );
             })
           )}
+        </div>
+
+        {/* Champ d'instructions d'appel directes pour le livreur */}
+        <div className="mt-3.5 space-y-2 border-t border-slate-100 dark:border-slate-700/60 pt-3">
+          <label className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200">
+            <span className="flex items-center gap-1.5">
+              <MessageSquare className="h-3.5 w-3.5 text-brand" />
+              <span>Instructions pour le livreur (reçues au téléphone) :</span>
+            </span>
+            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">📢 Transmis en direct</span>
+          </label>
+
+          <textarea
+            value={instructionsLivreur}
+            onChange={(e) => setInstructionsLivreur(e.target.value)}
+            placeholder="Ex: Le client est disponible à 14h pile devant la pharmacie. Prévoir la monnaie sur 20.000 F..."
+            rows={2}
+            className="w-full rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-700/50 p-2.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-brand focus:outline-none"
+          />
+
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              "💰 Prévoir monnaie",
+              "🕒 Heure convenue au tél",
+              "📍 Appeler devant repère",
+              "🏢 Livrer au bureau",
+              "📦 Vérifier colis devant client",
+            ].map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => {
+                  setInstructionsLivreur((prev) => {
+                    const trimmed = prev.trim();
+                    if (!trimmed) return chip;
+                    if (trimmed.includes(chip)) return trimmed;
+                    return `${trimmed} · ${chip}`;
+                  });
+                }}
+                className="rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+              >
+                + {chip}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="mt-5 flex gap-2.5">

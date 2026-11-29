@@ -52,6 +52,22 @@
     },
     {
       "collectionGroup": "orders",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        { "fieldPath": "closeuseId", "order": "ASCENDING" },
+        { "fieldPath": "timestamps.received", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "orders",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        { "fieldPath": "closeuseId", "order": "ASCENDING" },
+        { "fieldPath": "timestamps.received", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "orders",
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "closeuseId", "order": "ASCENDING" },

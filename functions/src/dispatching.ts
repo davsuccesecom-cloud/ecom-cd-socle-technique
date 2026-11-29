@@ -355,12 +355,50 @@ export async function rebalanceStaleNewOrders(
 
       // Si une candidate non submergée et plus optimale est trouvée (différente de l'actuelle)
       if (bestCandidate && bestCandidate.id !== currentCloserId && !bestCandidate.isSubmerged) {
+        const nowTs = Date.now();
+        const existingNote = String(order.fieldNote || "").trim();
+        const nowStr = new Date(nowTs).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+        const rebalanceAudit = `⚡ [Relais automatique ${nowStr}] Prise en charge par ${bestCandidate.data?.name || "Closeuse"} (suite délai > 15 min)`;
+        const mergedFieldNote = existingNote ? `${existingNote}\n\n${rebalanceAudit}` : rebalanceAudit;
+
         await doc.ref.update({
           closeuseId: bestCandidate.id,
-          "timestamps.reassignedToCloseuse": Date.now(),
+          previousCloseuseId: currentCloserId || null,
+          "timestamps.reassignedToCloseuse": nowTs,
+          // Réinitialiser assignedToCloseuse pour que la réactivité de la NOUVELLE closeuse parte de maintenant
+          "timestamps.assignedToCloseuse": nowTs,
           reassignedReason: "stale_inactivity_watchdog",
-          fieldNote: `⚡ [Réattribution automatique] Basculée vers ${bestCandidate.data?.name || "Closeuse"} suite délai d'attente (> 15 min)`,
+          fieldNote: mergedFieldNote,
+          rebalanceCount: admin.firestore.FieldValue.increment(1),
+          reassignmentHistory: admin.firestore.FieldValue.arrayUnion({
+            fromUserId: currentCloserId || "none",
+            toUserId: bestCandidate.id,
+            role: "closeuse",
+            reason: "stale_inactivity_watchdog",
+            timestamp: nowTs,
+            previousNote: existingNote,
+          }),
         });
+
+        // Enregistrer la bascule de risque sur la closeuse inactive précédente pour évaluer sa performance
+        if (currentCloserId) {
+          try {
+            await db
+              .collection("workspaces")
+              .doc(workspaceId)
+              .collection("users")
+              .doc(currentCloserId)
+              .set(
+                {
+                  performanceMetrics: {
+                    staleRebalancesCount: admin.firestore.FieldValue.increment(1),
+                    lastStaleRebalanceAt: nowTs,
+                  },
+                },
+                { merge: true }
+              );
+          } catch (_) {}
+        }
 
         rebalancedCount++;
         const logMsg = `Commande ${order.orderNumber || doc.id} réattribuée de ${currentCloserId} -> ${bestCandidate.id} (Score: ${Math.round(bestCandidate.compositeScore)}, Charge: ${bestCandidate.globalActiveCount}/${MAX_ACTIVE_ORDERS_CLOSEUSE})`;
@@ -456,11 +494,28 @@ export async function rebalanceOverloadedLivreurs(
           break;
         }
 
+        const nowTsLivreur = Date.now();
+        const existingLivreurNote = String(pDoc.data()?.fieldNote || "").trim();
+        const nowStrLivreur = new Date(nowTsLivreur).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+        const surplusAudit = `🚚 [Surplus rééquilibré ${nowStrLivreur}] Transféré de ${ov.data.name || "Livreur"} (${ov.activeDeliveriesCount} colis) vers ${targetLivreur.data.name || "Livreur"} (Taux confiance: ${targetLivreur.deliveryTrustRate}%)`;
+        const mergedLivreurNote = existingLivreurNote ? `${existingLivreurNote}\n\n${surplusAudit}` : surplusAudit;
+
         await pDoc.ref.update({
           livreurId: targetLivreur.id,
-          "timestamps.reassignedLivreur": Date.now(),
+          previousLivreurId: ov.id,
+          "timestamps.reassignedLivreur": nowTsLivreur,
+          "timestamps.assignedToLivreur": nowTsLivreur,
           reassignedLivreurReason: "surplus_rebalancing",
-          fieldNote: `🚚 [Surplus rééquilibré] Transféré de ${ov.data.name || "Livreur"} (saturé) vers ${targetLivreur.data.name || "Livreur"} (Taux confiance: ${targetLivreur.deliveryTrustRate}%)`,
+          fieldNote: mergedLivreurNote,
+          rebalanceCount: admin.firestore.FieldValue.increment(1),
+          reassignmentHistory: admin.firestore.FieldValue.arrayUnion({
+            fromUserId: ov.id,
+            toUserId: targetLivreur.id,
+            role: "livreur",
+            reason: "surplus_rebalancing",
+            timestamp: nowTsLivreur,
+            previousNote: existingLivreurNote,
+          }),
         });
 
         targetLivreur.activeDeliveriesCount++;
@@ -526,12 +581,18 @@ export async function liberateAndReassignEmployeeOrders(
 
         const newCloserId = newCloserCandidate ? newCloserCandidate.id : null;
 
+        const existingOrderNote = String(order.fieldNote || "").trim();
+        const revokedAudit = `⚠️ [Employé révoqué] Commande libérée et réattribuée automatiquement${newCloserCandidate ? ` à ${newCloserCandidate.data.name}` : " (En attente d'une closeuse active)"}`;
+        const mergedRevokedNote = existingOrderNote ? `${existingOrderNote}\n\n${revokedAudit}` : revokedAudit;
+
         await doc.ref.update({
           closeuseId: newCloserId,
+          previousCloseuseId: userId,
           callInProgress: admin.firestore.FieldValue.delete(),
           statutCloseuse: "nouveau", // Rebasculer en nouveau pour traitement immédiat
           "timestamps.liberatedFromRevokedEmployee": Date.now(),
-          fieldNote: `⚠️ [Employé désactivé] Commande libérée et réattribuée automatiquement${newCloserCandidate ? ` à ${newCloserCandidate.data.name}` : " (En attente d'une closeuse active)"}`,
+          "timestamps.assignedToCloseuse": Date.now(),
+          fieldNote: mergedRevokedNote,
         });
 
         if (newCloserCandidate) {

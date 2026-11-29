@@ -114,7 +114,8 @@ service cloud.firestore {
           'reminderAt',
           'rejectionReason',
           'fieldNote',
-          'rescheduleReason'
+          'rescheduleReason',
+          'instructionsLivreur'
         ])
         && (!affected.hasAny(['statutCloseuse'])
             || ('statutCloseuse' in nextData
@@ -143,6 +144,8 @@ service cloud.firestore {
             || isValidOptionalNullableString(nextData, 'fieldNote', 1000))
         && (!affected.hasAny(['rescheduleReason'])
             || isValidOptionalNullableString(nextData, 'rescheduleReason', 1000))
+        && (!affected.hasAny(['instructionsLivreur'])
+            || isValidOptionalNullableString(nextData, 'instructionsLivreur', 1000))
         && (!affected.hasAny(['livreurId'])
             || !('livreurId' in nextData)
             || nextData.livreurId == null

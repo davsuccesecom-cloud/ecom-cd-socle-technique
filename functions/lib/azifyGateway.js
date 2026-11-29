@@ -202,45 +202,96 @@ function stripGpsRaw(text) {
         .replace(/^\s*[-–—,]\s*/, "")
         .trim();
 }
-function cleanProductTitleRaw(product) {
+function cleanProductTitleRaw(product, root) {
     let p = String(product || "").trim();
+    if ((!p || p === "Produit Azify COD" || p === "Produit COD") && root && typeof root === "object") {
+        p = String(root.productTitle ||
+            root.product_title ||
+            root.product ||
+            root.offerTitle ||
+            root.offer_title ||
+            root.line_items?.[0]?.title ||
+            root.line_items?.[0]?.name ||
+            root.items?.[0]?.product ||
+            root.items?.[0]?.title ||
+            "").trim();
+    }
     while (/^\d+\s*x\s+/i.test(p)) {
         p = p.replace(/^\d+\s*x\s+/i, "").trim();
     }
-    return p || "Produit Azify COD";
+    return p && p !== "Produit Azify COD" ? p : "Article COD";
 }
 /**
  * Extrait fidèlement le nom réel du client à partir des différentes structures
- * (racine, shipping_address, customer) sans jamais retomber sur "#AZ-..." ni sur "Client Azify" si un nom existe
+ * (racine, shipping_address, customer, customFields, notes) sans jamais afficher "Client Azify"
  */
-function resolveClientName(data, fallback = "Client Azify") {
+function resolveClientName(data, fallback = "Client") {
     if (!data || typeof data !== "object")
         return fallback;
+    const isGeneric = (str) => {
+        const s = str.trim().toLowerCase();
+        return s === "client azify" || s === "client cod" || s === "client" || s === "test client azify" || s === "client test" || s === "-" || s === ".";
+    };
     const direct = data.clientName ||
         data.customerName ||
         data.fullName ||
         data.client_name ||
-        data.customer_name;
-    if (direct && typeof direct === "string" && direct.trim()) {
+        data.customer_name ||
+        data.nom ||
+        data.nom_client ||
+        data.name_client ||
+        data.shipping_address?.name ||
+        data.shippingAddress?.name ||
+        data.customer?.name;
+    if (direct && typeof direct === "string" && direct.trim() && !isGeneric(direct)) {
         return direct.trim();
     }
     // Vérifier shipping_address (prénom + nom)
-    const shipFirst = data.shipping_address?.first_name || data.shippingAddress?.firstName || "";
-    const shipLast = data.shipping_address?.last_name || data.shippingAddress?.lastName || "";
-    const shipCombined = [shipFirst, shipLast].filter(Boolean).join(" ").trim();
-    if (shipCombined)
+    const shipFirst = String(data.shipping_address?.first_name || data.shippingAddress?.firstName || "").trim();
+    const shipLast = String(data.shipping_address?.last_name || data.shippingAddress?.lastName || "").trim();
+    const shipCombined = [shipFirst, shipLast].filter(Boolean).filter((x) => x !== "-" && x !== ".").join(" ").trim();
+    if (shipCombined && !isGeneric(shipCombined))
         return shipCombined;
     // Vérifier customer (prénom + nom)
-    const custFirst = data.customer?.first_name || data.customer?.firstName || "";
-    const custLast = data.customer?.last_name || data.customer?.lastName || "";
-    const custCombined = [custFirst, custLast].filter(Boolean).join(" ").trim();
-    if (custCombined)
+    const custFirst = String(data.customer?.first_name || data.customer?.firstName || "").trim();
+    const custLast = String(data.customer?.last_name || data.customer?.lastName || "").trim();
+    const custCombined = [custFirst, custLast].filter(Boolean).filter((x) => x !== "-" && x !== ".").join(" ").trim();
+    if (custCombined && !isGeneric(custCombined))
         return custCombined;
+    // Vérifier customFields ou note_attributes
+    if (data.customFields && typeof data.customFields === "object") {
+        const cf = data.customFields;
+        const cfName = cf.customerName || cf.clientName || cf.fullName || cf.nom || cf.name || cf.prenom;
+        if (cfName && typeof cfName === "string" && cfName.trim() && !isGeneric(cfName)) {
+            return cfName.trim();
+        }
+    }
+    if (Array.isArray(data.note_attributes)) {
+        const attr = data.note_attributes.find((a) => a?.name === "client_name" || a?.name === "customer_name" || a?.name === "full_name");
+        if (attr?.value && typeof attr.value === "string" && attr.value.trim() && !isGeneric(attr.value)) {
+            return attr.value.trim();
+        }
+    }
     // Si data.name existe mais n'est pas un numéro de commande (#...)
-    if (data.name && typeof data.name === "string" && !data.name.trim().startsWith("#")) {
+    if (data.name && typeof data.name === "string" && !data.name.trim().startsWith("#") && !isGeneric(data.name)) {
         return data.name.trim();
     }
-    return fallback;
+    if (direct && typeof direct === "string" && direct.trim() && !isGeneric(direct)) {
+        return direct.trim();
+    }
+    // Si aucun nom explicite n'a été fourni par le client, dériver une étiquette informative
+    const city = String(data.city || data.shipping_address?.city || "").trim();
+    const phone = String(data.phone || data.clientPhone || data.clientPhoneFormatted || "").trim().replace(/\D/g, "");
+    const orderNum = String(data.orderNumber || data.order_number || "").replace(/^#/, "").trim();
+    if (city && phone)
+        return `Client (${city} · ${phone.slice(-4)})`;
+    if (city)
+        return `Client (${city})`;
+    if (phone)
+        return `Client (${phone.slice(-6)})`;
+    if (orderNum)
+        return `Client #${orderNum}`;
+    return fallback && fallback !== "Client Azify" ? fallback : "Client";
 }
 function extractNotesAndAddress(root) {
     const address = String(root.address ||
@@ -318,6 +369,12 @@ function calculateOrderPricing(root) {
         root.total_price ||
         root.total ||
         0);
+    if ((isNaN(rawAmount) || rawAmount <= 0) && Array.isArray(root.line_items) && root.line_items.length > 0) {
+        rawAmount = root.line_items.reduce((sum, it) => sum + (Number(it.price || 0) * Number(it.quantity || 1)), 0);
+    }
+    else if ((isNaN(rawAmount) || rawAmount <= 0) && Array.isArray(root.items) && root.items.length > 0) {
+        rawAmount = root.items.reduce((sum, it) => sum + (Number(it.price || 0) * Number(it.quantity || 1)), 0);
+    }
     if (isNaN(rawAmount) || rawAmount < 0)
         rawAmount = 0;
     // Calcul immédiat si code promo présent
@@ -823,7 +880,7 @@ exports.azifyGateway = (0, https_1.onRequest)({
                 return;
             }
             const eventName = String(body.eventName || root.eventName || "Purchase");
-            const clientName = resolveClientName(body, resolveClientName(root, "Test Client Azify"));
+            const clientName = resolveClientName(body, resolveClientName(root, "Client Test"));
             const clientPhone = String(body.clientPhone || body.phone || root.phone || root.clientPhone || "+22890000000").trim();
             const city = String(body.city || root.city || "Lomé").trim();
             const country = String(body.country || root.country || teamData?.defaultCountry || "TG").trim();
@@ -1071,22 +1128,29 @@ exports.azifyGateway = (0, https_1.onRequest)({
                 }
                 catch (_) { }
             }
-            // Si l'équipe assignée n'a pas de pixel ou est absente, explorer le workspace pour récupérer le pixel actif
-            if (!teamPixelId && connDoc.ref.parent.parent) {
-                try {
-                    const allTeams = await connDoc.ref.parent.parent.collection("teams").get();
-                    for (const doc of allTeams.docs) {
-                        const tData = doc.data();
-                        const pId = tData?.metaCapiConfig?.pixelId;
-                        if (pId) {
-                            teamPixelId = pId;
-                            teamPixelName = tData.metaCapiConfig.pixelName || null;
-                            capiEnabled = tData.metaCapiConfig.enabled !== false;
-                            break;
+            // Si l'équipe assignée n'a pas de pixel ou est absente, explorer le workspace ou les métadonnées de connexion
+            if (!teamPixelId) {
+                if (data.teamPixelId || data.pixelId) {
+                    teamPixelId = data.teamPixelId || data.pixelId;
+                    teamPixelName = data.teamPixelName || data.pixelName || null;
+                    capiEnabled = true;
+                }
+                else if (connDoc.ref.parent.parent) {
+                    try {
+                        const allTeams = await connDoc.ref.parent.parent.collection("teams").get();
+                        for (const doc of allTeams.docs) {
+                            const tData = doc.data();
+                            const pId = tData?.metaCapiConfig?.pixelId;
+                            if (pId) {
+                                teamPixelId = pId;
+                                teamPixelName = tData.metaCapiConfig.pixelName || null;
+                                capiEnabled = tData.metaCapiConfig.enabled !== false;
+                                break;
+                            }
                         }
                     }
+                    catch (_) { }
                 }
-                catch (_) { }
             }
             const isConnActive = data.status === "active" ||
                 data.status === "connected" ||
@@ -1177,7 +1241,7 @@ exports.azifyGateway = (0, https_1.onRequest)({
         (path === "/sync-pixel" ||
             path.endsWith("/sync-pixel") ||
             (req.body && req.body.action === "sync_pixel"))) {
-        const body = req.body || {};
+        const body = parseJsonBody(req);
         const verifyToken = String(req.headers["x-azify-verify-token"] || body.verifyToken || "").trim();
         const shopDomain = String(body.shopDomain || "").trim().toLowerCase();
         const storeId = String(body.storeId || "").trim();
@@ -1190,28 +1254,48 @@ exports.azifyGateway = (0, https_1.onRequest)({
                 shopDomain,
                 storeId,
             });
-            if (!connDoc) {
-                res.status(404).json({ error: "Boutique Azify introuvable pour synchronisation pixel." });
-                return;
-            }
-            const wsRef = connDoc.ref.parent.parent;
-            const teamIdToUpdate = targetTeamId || connDoc.data().ownerTeamId;
-            if (wsRef && teamIdToUpdate && pixelId) {
-                const tRef = wsRef.collection("teams").doc(teamIdToUpdate);
-                await tRef.set({
-                    metaCapiConfig: {
+            let teamIdToUpdate = targetTeamId || connDoc?.data()?.ownerTeamId;
+            const wsRef = connDoc?.ref?.parent?.parent;
+            if (pixelId) {
+                if (wsRef && teamIdToUpdate) {
+                    await wsRef.collection("teams").doc(teamIdToUpdate).set({
+                        metaCapiConfig: {
+                            pixelId,
+                            pixelName,
+                            enabled: true,
+                            updatedAt: Date.now(),
+                        },
+                    }, { merge: true });
+                }
+                else if (teamIdToUpdate) {
+                    const allTeams = await db.collectionGroup("teams").get();
+                    const matchDoc = allTeams.docs.find(d => d.id === teamIdToUpdate);
+                    if (matchDoc) {
+                        await matchDoc.ref.set({
+                            metaCapiConfig: {
+                                pixelId,
+                                pixelName,
+                                enabled: true,
+                                updatedAt: Date.now(),
+                            },
+                        }, { merge: true });
+                    }
+                }
+                if (connDoc) {
+                    await connDoc.ref.set({
+                        teamPixelId: pixelId,
+                        teamPixelName: pixelName,
                         pixelId,
                         pixelName,
-                        enabled: true,
                         updatedAt: Date.now(),
-                    },
-                }, { merge: true });
+                    }, { merge: true });
+                }
             }
             res.status(200).json({
                 success: true,
                 pixelId,
                 pixelName,
-                teamId: teamIdToUpdate,
+                teamId: teamIdToUpdate || null,
                 message: "Pixel synchronisé avec succès sur l'équipe WariTrack !",
             });
             return;
@@ -1424,14 +1508,14 @@ exports.azifyGateway = (0, https_1.onRequest)({
                     sourceType: "azify_api",
                     protocol: "direct_rest_api",
                     shopifyOrderId: orderId,
-                    clientName: resolveClientName(item, "Client Azify"),
+                    clientName: resolveClientName(item, city ? `Client (${city})` : "Client"),
                     clientPhoneRaw: rawPhone,
                     clientPhoneFormatted: rawPhone || "Non renseigné",
                     city,
                     address: notesInfo.address || undefined,
                     notes: notesInfo.notes || undefined,
                     addressNote: stripGpsRaw(notesInfo.addressNote),
-                    product: cleanProductTitleRaw(item.product || item.productTitle),
+                    product: cleanProductTitleRaw(item.product || item.productTitle, item),
                     quantity: qtyInfo.quantity,
                     amount: pricingInfo.amount,
                     originalAmount: pricingInfo.originalAmount,
@@ -1504,6 +1588,72 @@ exports.azifyGateway = (0, https_1.onRequest)({
             return;
         }
     }
+    // B.bis POST /trackSession ou /session : Enregistrement de session visiteur (AUCUNE commande créée)
+    if (req.method === "POST" &&
+        (path === "/trackSession" ||
+            path === "/session" ||
+            path === "/tracking" ||
+            path.endsWith("/trackSession") ||
+            path.endsWith("/session"))) {
+        try {
+            const body = parseJsonBody(req);
+            const verifyToken = String(body.verifyToken || body.ecomcod_verify || req.query.verifyToken || req.query.token || "").trim();
+            const shopDomain = String(body.shopDomain || body.myshopifyDomain || body.customDomain || req.query.shopDomain || "").trim().toLowerCase();
+            const phoneRaw = String(body.phone || "").trim();
+            const forwarded = req.headers["x-forwarded-for"];
+            const clientIp = typeof forwarded === "string" ? forwarded.split(",")[0].trim() : req.socket.remoteAddress || "";
+            const userAgent = (req.headers["user-agent"] || "").slice(0, 300);
+            let targetWorkspaceId = "";
+            let teamId = "";
+            if (verifyToken || shopDomain) {
+                const connDoc = await resolveShopifyConnection(db, { verifyToken, shopDomain });
+                if (connDoc) {
+                    targetWorkspaceId = connDoc.data()?.workspaceId || connDoc.ref.parent.parent?.id || "";
+                    teamId = connDoc.data()?.ownerTeamId || "";
+                }
+            }
+            if (!targetWorkspaceId) {
+                const wsSnap = await db.collection("workspaces").limit(1).get();
+                if (!wsSnap.empty)
+                    targetWorkspaceId = wsSnap.docs[0].id;
+            }
+            if (targetWorkspaceId) {
+                const sessionId = db.collection("_").doc().id;
+                const sessionDoc = {
+                    id: sessionId,
+                    workspaceId: targetWorkspaceId,
+                    teamId,
+                    shopDomain,
+                    phoneNormalized: phoneRaw,
+                    fbp: body.fbp || "",
+                    fbc: body.fbc || "",
+                    fbclid: body.fbclid || "",
+                    ttclid: body.ttclid || "",
+                    ttp: body.ttp || "",
+                    gclid: body.gclid || "",
+                    referrer: (body.referrer || "").slice(0, 500),
+                    utmSource: body.utm_source || body.utmSource || "",
+                    utmMedium: body.utm_medium || body.utmMedium || "",
+                    utmCampaign: body.utm_campaign || body.utmCampaign || "",
+                    utmContent: body.utm_content || body.utmContent || "",
+                    utmTerm: body.utm_term || body.utmTerm || "",
+                    pageUrl: (body.pageUrl || "").slice(0, 500),
+                    ip: clientIp,
+                    userAgent,
+                    createdAt: Date.now(),
+                    linkedOrderId: null,
+                };
+                await db.collection("workspaces").doc(targetWorkspaceId).collection("trackingSessions").doc(sessionId).set(sessionDoc);
+            }
+            res.status(200).json({ success: true, tracked: true });
+            return;
+        }
+        catch (err) {
+            console.warn("azifyGateway trackSession error:", err);
+            res.status(200).json({ success: true, error: err.message });
+            return;
+        }
+    }
     // C. POST /orders, /order, /webhook ou root : Ingestion directe haute performance d'une commande COD
     if (req.method === "POST" &&
         (path === "" ||
@@ -1511,10 +1661,11 @@ exports.azifyGateway = (0, https_1.onRequest)({
             path === "/orders" ||
             path === "/order" ||
             path === "/webhook" ||
+            path === "/shopifyWebhook" ||
             path.endsWith("/orders") ||
             path.endsWith("/order") ||
             path.endsWith("/webhook") ||
-            (!path.startsWith("/push") && !path.startsWith("/cart")))) {
+            path.endsWith("/shopifyWebhook"))) {
         const startTime = Date.now();
         try {
             const body = parseJsonBody(req);
@@ -1523,10 +1674,35 @@ exports.azifyGateway = (0, https_1.onRequest)({
                 : (body.data && typeof body.data === "object")
                     ? body.data
                     : body;
+            // Sécurité absolue : vérifier si le payload contient des données réelles de commande
+            const hasOrderData = Boolean(root.id ||
+                root.orderId ||
+                root.order_id ||
+                root._id ||
+                root.orderNumber ||
+                root.order_number ||
+                (root.name && String(root.name).startsWith("#")) ||
+                root.customerName ||
+                root.clientName ||
+                root.customer_name ||
+                root.client_name ||
+                root.product ||
+                root.productTitle ||
+                root.product_title ||
+                root.amount ||
+                root.totalPrice ||
+                root.total_price ||
+                (Array.isArray(root.line_items) && root.line_items.length > 0) ||
+                (Array.isArray(root.items) && root.items.length > 0));
+            if (!hasOrderData) {
+                console.warn("azifyGateway: Payload sans commande reçu sur endpoint commandes, skip non-bloquant.");
+                res.status(200).json({ success: true, ignored: true, reason: "Payload de session ou événement non-commande." });
+                return;
+            }
             const authHeader = String(req.headers["authorization"] || "").replace(/^Bearer\s+/i, "").trim();
             const verifyToken = String(req.headers["x-azify-verify-token"] || req.headers["x-azify-api-key"] || authHeader || root.verifyToken || root.apiKey || body.verifyToken || body.apiKey || "").trim();
             const shopDomain = String(req.headers["x-azify-shop-domain"] || req.query.shopDomain || root.shopDomain || root.storeDomain || body.shopDomain || "").trim().toLowerCase();
-            let targetWorkspaceId = String(body.workspaceId || root.workspaceId || "").trim();
+            let targetWorkspaceId = String(body.workspaceId || root.workspaceId || root.workspace_id || "").trim();
             const incomingPixelId = String(root.pixelId ||
                 root.metaPixelId ||
                 root.pixel_id ||
@@ -1534,9 +1710,26 @@ exports.azifyGateway = (0, https_1.onRequest)({
                 body.pixelId ||
                 (root.meta && (root.meta.pixelId || root.meta.pixel_id)) ||
                 "").trim();
+            const noteAttrsInitial = Array.isArray(root.note_attributes) ? root.note_attributes : [];
+            const rawExplicitTeamId = String(root.teamId ||
+                root.team_id ||
+                noteAttrsInitial.find((a) => a?.name === "waritrack_team_id" || a?.name === "team_id")?.value ||
+                body.teamId ||
+                body.team_id ||
+                "").trim();
             const connDoc = await resolveShopifyConnection(db, { verifyToken, shopDomain });
             if (connDoc) {
                 targetWorkspaceId = connDoc.data()?.workspaceId || connDoc.ref.parent.parent?.id || targetWorkspaceId;
+            }
+            if (!targetWorkspaceId && rawExplicitTeamId) {
+                try {
+                    const allTeams = await db.collectionGroup("teams").get();
+                    const matchingTeamDoc = allTeams.docs.find(d => d.id === rawExplicitTeamId);
+                    if (matchingTeamDoc) {
+                        targetWorkspaceId = matchingTeamDoc.ref.parent.parent?.id || "";
+                    }
+                }
+                catch (_) { }
             }
             if (!targetWorkspaceId && incomingPixelId) {
                 try {
@@ -1576,7 +1769,13 @@ exports.azifyGateway = (0, https_1.onRequest)({
                 root.reference ??
                 `az_${Date.now()}`);
             const orderId = rawOrderId.replace(/^#/, "");
-            const orderNumber = root.orderNumber ? (String(root.orderNumber).startsWith("#") ? String(root.orderNumber) : `#${root.orderNumber}`) : `#${orderId}`;
+            const orderNumber = root.orderNumber
+                ? (String(root.orderNumber).startsWith("#") ? String(root.orderNumber) : `#${root.orderNumber}`)
+                : (root.name && String(root.name).startsWith("#"))
+                    ? String(root.name)
+                    : root.order_number
+                        ? `#${root.order_number}`
+                        : `#${orderId}`;
             // Idempotence : si la commande existe déjà, renvoyer immédiatement confirmation sans doublonner
             const existingOrderRef = db.collection("workspaces").doc(targetWorkspaceId).collection("orders").doc(orderId);
             const existingSnap = await existingOrderRef.get();
@@ -1613,38 +1812,68 @@ exports.azifyGateway = (0, https_1.onRequest)({
             else if (Array.isArray(connData.countryRoutes)) {
                 targetRoute = connData.countryRoutes.find((r) => String(r?.countryCode || r?.country || "").toUpperCase() === countryCode);
             }
-            // 1. PRIORITÉ ABSOLUE : Routage par Pixel ID (Attribution Meta Ads & Séparation des produits)
+            // 1. PRIORITÉ ABSOLUE : Équipe explicitement demandée par la boutique (team_id, teamId ou note_attributes)
             let assignedTeamId = "";
             let assignedTeamName = "";
             let isUnrouted = false;
-            if (incomingPixelId) {
-                const pixelTeamSnap = await db.collection("workspaces").doc(targetWorkspaceId).collection("teams")
-                    .where("metaCapiConfig.pixelId", "==", incomingPixelId).limit(1).get();
-                if (!pixelTeamSnap.empty) {
-                    assignedTeamId = pixelTeamSnap.docs[0].id;
-                    assignedTeamName = pixelTeamSnap.docs[0].data()?.name || "";
+            const noteAttrsOrder = Array.isArray(root.note_attributes) ? root.note_attributes : [];
+            const explicitTeamIdFromNote = noteAttrsOrder.find((a) => a?.name === "waritrack_team_id" || a?.name === "team_id")?.value;
+            const explicitTeamNameFromNote = noteAttrsOrder.find((a) => a?.name === "waritrack_team_name" || a?.name === "team_name")?.value;
+            const requestedTeamId = String(rawExplicitTeamId || explicitTeamIdFromNote || root.teamId || root.team_id || body.teamId || body.team_id || "").trim();
+            const requestedTeamName = String(explicitTeamNameFromNote || root.teamName || root.team_name || body.teamName || "").trim();
+            if (requestedTeamId) {
+                const explicitTeamSnap = await db.collection("workspaces").doc(targetWorkspaceId).collection("teams").doc(requestedTeamId).get();
+                if (explicitTeamSnap.exists) {
+                    assignedTeamId = explicitTeamSnap.id;
+                    assignedTeamName = explicitTeamSnap.data()?.name || requestedTeamName || "";
                 }
             }
-            // 2. Routage par countryRoutes
+            // 2. PRIORITÉ PIXEL : Si un pixel est fourni, chercher l'équipe du même pays avec ce pixel
+            if (!assignedTeamId && incomingPixelId) {
+                const pixelTeamSnap = await db.collection("workspaces").doc(targetWorkspaceId).collection("teams")
+                    .where("metaCapiConfig.pixelId", "==", incomingPixelId).get();
+                if (!pixelTeamSnap.empty) {
+                    const countryMatched = pixelTeamSnap.docs.find(d => (d.data()?.defaultCountry || "").toUpperCase() === countryCode);
+                    const chosen = countryMatched || pixelTeamSnap.docs[0];
+                    assignedTeamId = chosen.id;
+                    assignedTeamName = chosen.data()?.name || "";
+                }
+            }
+            // 3. Routage par countryRoutes de la boutique
             if (!assignedTeamId && targetRoute && targetRoute.status === "active" && targetRoute.assignedTeamId) {
                 assignedTeamId = targetRoute.assignedTeamId;
                 assignedTeamName = targetRoute.assignedTeamName || "";
             }
-            // 3. Chercher automatiquement l'équipe du même pays dans le workspace
-            if (!assignedTeamId) {
-                const cTeamSnap = await db.collection("workspaces").doc(targetWorkspaceId).collection("teams").where("defaultCountry", "==", countryCode).limit(1).get();
-                if (!cTeamSnap.empty) {
-                    assignedTeamId = cTeamSnap.docs[0].id;
-                    assignedTeamName = cTeamSnap.docs[0].data()?.name || `Équipe ${countryCode}`;
+            // 4. Équipe propriétaire de la connexion si du même pays
+            if (!assignedTeamId && connData.ownerTeamId) {
+                const ownerSnap = await db.collection("workspaces").doc(targetWorkspaceId).collection("teams").doc(connData.ownerTeamId).get();
+                if (ownerSnap.exists) {
+                    const ownerData = ownerSnap.data() || {};
+                    if (!ownerData.defaultCountry || (ownerData.defaultCountry || "").toUpperCase() === countryCode) {
+                        assignedTeamId = ownerSnap.id;
+                        assignedTeamName = ownerData.name || connData.ownerTeamName || "";
+                    }
                 }
             }
-            // 2. Équipe propriétaire
+            // 5. Chercher automatiquement l'équipe du même pays dans le workspace (exclure inactives)
+            if (!assignedTeamId) {
+                const cTeamSnap = await db.collection("workspaces").doc(targetWorkspaceId).collection("teams").where("defaultCountry", "==", countryCode).get();
+                if (!cTeamSnap.empty) {
+                    // Priorité à l'équipe active ou avec le nom correspondant
+                    const activeTeam = cTeamSnap.docs.find((d) => d.data()?.active !== false && d.data()?.name?.toUpperCase()?.includes("TOGO")) ||
+                        cTeamSnap.docs.find((d) => d.data()?.active !== false) ||
+                        cTeamSnap.docs[0];
+                    assignedTeamId = activeTeam.id;
+                    assignedTeamName = activeTeam.data()?.name || `Équipe ${countryCode}`;
+                }
+            }
+            // 6. Équipe propriétaire fallback
             if (!assignedTeamId && connData.ownerTeamId) {
                 assignedTeamId = connData.ownerTeamId;
                 assignedTeamName = connData.ownerTeamName || "";
                 isUnrouted = true;
             }
-            // 3. Première équipe active du workspace
+            // 7. Première équipe active du workspace
             if (!assignedTeamId) {
                 const allTeamsSnap = await db.collection("workspaces").doc(targetWorkspaceId).collection("teams").limit(5).get();
                 if (!allTeamsSnap.empty) {
@@ -1678,14 +1907,14 @@ exports.azifyGateway = (0, https_1.onRequest)({
                 sourceType: "azify_api",
                 protocol: "direct_rest_api",
                 shopifyOrderId: orderId,
-                clientName: resolveClientName(root, "Client Azify"),
+                clientName: resolveClientName(root, city ? `Client (${city})` : "Client"),
                 clientPhoneRaw: rawPhone,
-                clientPhoneFormatted: rawPhone || "Non renseigné",
+                clientPhoneFormatted: (0, shopifyTracking_1.cleanAfricanPhone)(rawPhone, countryCode) || rawPhone || "Non renseigné",
                 city,
                 address: notesInfo.address || undefined,
                 notes: notesInfo.notes || undefined,
                 addressNote: stripGpsRaw(notesInfo.addressNote),
-                product: cleanProductTitleRaw(root.product || root.productTitle),
+                product: cleanProductTitleRaw(root.product || root.productTitle, root),
                 productImageUrl: root.productImageUrl || root.image || null,
                 quantity: qtyInfo.quantity,
                 amount: pricingInfo.amount,

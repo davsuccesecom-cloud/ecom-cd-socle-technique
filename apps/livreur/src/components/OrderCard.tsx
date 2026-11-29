@@ -267,17 +267,21 @@ export default function OrderCard({ order, team, livreurName, onCall, onEndCall,
       )}
 
       {/* Instructions directes de la closeuse pour le livreur */}
-      {(order.fieldNote || order.deliveryFailureReason || order.deliveryFieldNote) && (
-        <div className="mb-2 rounded-xl border border-sky-100 dark:border-sky-900/50 bg-sky-50/50 dark:bg-sky-950/30 p-2 text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
+      {(order.instructionsLivreur || order.fieldNote || order.deliveryFailureReason || order.deliveryFieldNote) && (
+        <div className="mb-2.5 rounded-xl border border-amber-300/80 dark:border-amber-700/60 bg-amber-50/90 dark:bg-amber-950/40 p-2.5 text-xs space-y-1.5 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 font-bold text-amber-900 dark:text-amber-200">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-white text-[10px]">📢</span>
+              <span>Instructions Closeuse (convenues au téléphone) :</span>
+            </span>
+          </div>
+          <p className="text-amber-950 dark:text-amber-100 font-medium pl-6 text-xs leading-relaxed">
+            « {order.instructionsLivreur || order.fieldNote || order.deliveryFieldNote} »
+          </p>
           {order.deliveryFailureReason && (
-            <p className="flex items-center gap-1.5 font-semibold text-red-600 dark:text-red-400">
+            <p className="flex items-center gap-1.5 font-semibold text-red-600 dark:text-red-400 pl-6 text-[11px]">
               <MessageSquareText className="h-3 w-3 shrink-0" />
-              <span>{order.deliveryFailureReason}</span>
-            </p>
-          )}
-          {(order.deliveryFieldNote || order.fieldNote) && (
-            <p className="text-sky-900 dark:text-sky-200 font-medium">
-              <span className="font-semibold text-sky-700 dark:text-sky-400">Note Closeuse :</span> « {order.deliveryFieldNote || order.fieldNote} »
+              <span>Dernier retour terrain : {order.deliveryFailureReason}</span>
             </p>
           )}
         </div>

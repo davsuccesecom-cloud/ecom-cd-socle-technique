@@ -50,6 +50,8 @@ interface EmployeeStats {
   remunerationAujourdhui: number;
   livraisonsAujourdhui: number;
   isDelayed: boolean;
+  basculesPerdues?: number;
+  basculesGagnees?: number;
 }
 
 function computeCloseuseStats(user: AppUser, orders: Order[], rangeStart: number, remunPerOrder: number): EmployeeStats {
@@ -92,6 +94,18 @@ function computeCloseuseStats(user: AppUser, orders: Order[], rangeStart: number
     remunerationAujourdhui: livreesAujourdhui.length * remunPerOrder,
     livraisonsAujourdhui: livreesAujourdhui.length,
     isDelayed: delaiMoyenMin !== null && delaiMoyenMin > DELAY_ALERT_MINUTES,
+    basculesPerdues: orders.filter(
+      (o) =>
+        o &&
+        (o as any).previousCloseuseId === user.id &&
+        o.closeuseId !== user.id &&
+        safeTs(o.timestamps?.received) >= rangeStart
+    ).length,
+    basculesGagnees: inRange.filter(
+      (o) =>
+        (o as any).reassignedReason === "stale_inactivity_watchdog" &&
+        (o.statutCloseuse === "en_cours" || o.statutCloseuse === "programme" || o.statutCloseuse === "livre")
+    ).length,
   };
 }
 
@@ -129,6 +143,16 @@ function computeLivreurStats(user: AppUser, orders: Order[], rangeStart: number,
     remunerationAujourdhui: livreesAujourdhui.length * remunPerOrder,
     livraisonsAujourdhui: livreesAujourdhui.length,
     isDelayed: delaiMoyenMin !== null && delaiMoyenMin > DELAY_ALERT_MINUTES,
+    basculesPerdues: orders.filter(
+      (o) =>
+        o &&
+        (o as any).previousLivreurId === user.id &&
+        o.livreurId !== user.id &&
+        safeTs(o.timestamps?.received) >= rangeStart
+    ).length,
+    basculesGagnees: inRange.filter(
+      (o) => (o as any).reassignedLivreurReason === "surplus_rebalancing" && o.statutLivreur === "livre"
+    ).length,
   };
 }
 
@@ -428,6 +452,16 @@ export default function PerformanceEmployes({ team, closeuses, livreurs, orders 
                               </span>
                               <span>·</span>
                               <span>{s.delaiMoyenMin !== null ? `${Math.round(s.delaiMoyenMin)} min` : "—"}</span>
+                              {Boolean(s.basculesPerdues && s.basculesPerdues > 0) && (
+                                <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                                  ⚠️ {s.basculesPerdues} bascule(s) retard
+                                </span>
+                              )}
+                              {Boolean(s.basculesGagnees && s.basculesGagnees > 0) && (
+                                <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                  ⚡ +{s.basculesGagnees} relais
+                                </span>
+                              )}
                             </>
                           ) : (
                             <>
@@ -442,6 +476,11 @@ export default function PerformanceEmployes({ team, closeuses, livreurs, orders 
                               </span>
                               <span>·</span>
                               <span>{s.livraisonsReussies} livrés</span>
+                              {Boolean(s.basculesPerdues && s.basculesPerdues > 0) && (
+                                <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                                  🚚 {s.basculesPerdues} surplus délesté
+                                </span>
+                              )}
                             </>
                           )}
                         </div>
