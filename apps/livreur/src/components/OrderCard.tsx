@@ -326,7 +326,7 @@ export default function OrderCard({ order, team, livreurName, onCall, onEndCall,
         <button
           type="button"
           onClick={() => onChangeStatus("en_route")}
-          className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 text-xs sm:text-sm font-semibold text-white hover:opacity-95 transition-opacity"
+          className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 text-xs sm:text-sm font-bold text-white hover:opacity-95 active:scale-98 transition-all shadow-xs cursor-pointer"
         >
           <Navigation className="h-4 w-4" />
           <span>Démarrer la livraison</span>
@@ -338,7 +338,7 @@ export default function OrderCard({ order, team, livreurName, onCall, onEndCall,
           <button
             type="button"
             onClick={() => setPendingFinalStatus("livre")}
-            className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-green-600 px-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-green-700 transition-colors"
+            className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl bg-green-600 px-2.5 text-xs sm:text-sm font-bold text-white hover:bg-green-700 active:scale-98 transition-all shadow-xs cursor-pointer"
           >
             <CheckCircle2 className="h-4 w-4" />
             <span>Livré & encaissé</span>
@@ -346,7 +346,7 @@ export default function OrderCard({ order, team, livreurName, onCall, onEndCall,
           <button
             type="button"
             onClick={() => setPendingFinalStatus("injoignable")}
-            className="min-h-[42px] rounded-xl border border-red-100 bg-red-50 px-2.5 text-xs sm:text-sm font-semibold text-red-600 dark:border-red-900/40 dark:bg-red-950/40 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/60 transition-colors"
+            className="flex min-h-[48px] items-center justify-center rounded-xl border border-red-200 bg-red-50 px-2.5 text-xs sm:text-sm font-bold text-red-600 dark:border-red-900/40 dark:bg-red-950/40 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/60 active:scale-98 transition-all cursor-pointer"
           >
             Échec / Injoignable
           </button>

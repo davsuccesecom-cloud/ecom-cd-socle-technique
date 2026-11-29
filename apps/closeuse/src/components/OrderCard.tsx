@@ -549,7 +549,7 @@ export default function OrderCard({
                   onChangeStatus(action.target);
                 }
               }}
-              className={`min-h-[38px] rounded-xl px-1.5 py-1.5 text-[11px] sm:text-xs font-semibold truncate transition-colors ${action.style}`}
+              className={`min-h-[44px] rounded-xl px-2 py-2 text-[11px] sm:text-xs font-bold truncate transition-colors active:scale-98 cursor-pointer flex items-center justify-center ${action.style}`}
             >
               {action.shortLabel || action.label}
             </button>
