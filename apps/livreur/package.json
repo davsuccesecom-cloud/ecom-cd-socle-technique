@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node ../../scripts/prepend-sw.cjs ./dist/sw.js",
     "preview": "vite preview"
   },
   "dependencies": {

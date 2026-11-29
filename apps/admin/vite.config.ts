@@ -1,6 +1,30 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+function prependServiceWorkerPlugin() {
+  return {
+    name: "prepend-sw-import",
+    apply: "build" as const,
+    closeBundle() {
+      const swPath = path.resolve(__dirname, "dist/sw.js");
+      if (fs.existsSync(swPath)) {
+        let content = fs.readFileSync(swPath, "utf-8");
+        const importStatement = 'importScripts("/firebase-messaging-sw.js");\n';
+        if (!content.startsWith(importStatement)) {
+          fs.writeFileSync(swPath, importStatement + content, "utf-8");
+          console.log("[PWA Build Admin] Synchronous importScripts('/firebase-messaging-sw.js') prepended to dist/sw.js");
+        }
+      }
+    },
+  };
+}
 
 // Voir architecture section 3.1 — manifest + service worker générés
 // automatiquement, condition pour que Chrome propose une VRAIE installation.
@@ -9,6 +33,7 @@ import { VitePWA } from "vite-plugin-pwa";
 export default defineConfig({
   plugins: [
     react(),
+    prependServiceWorkerPlugin(),
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["favicon.svg", "notification-ping.mp3"],
@@ -36,7 +61,6 @@ export default defineConfig({
       },
       workbox: {
         cacheId: "waritrack-admin-v10-clean-banners",
-        importScripts: ["/firebase-messaging-sw.js"],
         globPatterns: ["**/*.{js,css,html,png,svg,ico,woff2,mp3}"],
         globIgnores: ["**/firebase-messaging-sw.js"],
         navigateFallback: "/index.html",

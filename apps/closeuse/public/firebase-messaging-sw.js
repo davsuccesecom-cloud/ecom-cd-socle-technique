@@ -1,3 +1,7 @@
+// ============================================================================
+// WariTrack Closeuse Service Worker — Push Notifications Hors-Écran & PWA
+// ============================================================================
+
 // 0. Suivi des fenêtres PWA standalone installées
 const standaloneClientIds = new Set();
 
@@ -9,7 +13,14 @@ self.addEventListener("message", (event) => {
   }
 });
 
-// 1. Enregistrement PRIORITAIRE du listener de clic pour focaliser instantanément la PWA installée
+self.addEventListener("install", (event) => {
+  self.skipWaiting();
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(clients.claim());
+});
+
 function toAbsolute(path) {
   if (!path) return self.location.origin + "/";
   if (path.startsWith("http://") || path.startsWith("https://")) return path;
@@ -17,6 +28,128 @@ function toAbsolute(path) {
   return `${origin}${path.startsWith("/") ? "" : "/"}${path}`;
 }
 
+function resolveSafeIcon(url, fallback) {
+  return typeof url === "string" && url.startsWith("https://") ? url : fallback;
+}
+
+async function getWhiteLabelBranding() {
+  try {
+    const cache = await caches.open("waritrack-whitelabel");
+    const res = await cache.match("/whitelabel.json");
+    if (!res) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+// ============================================================================
+// 1. ÉCOUTEUR PUSH NATIF SYNCHRONE — GARANTIT L'AFFICHAGE MÊME SI L'APP EST FERMÉE
+// Exécuté immédiatement sans dépendance externe réseau, fonctionne hors-ligne ou écran éteint.
+// ============================================================================
+self.addEventListener("push", (event) => {
+  let data = {};
+  if (event.data) {
+    try {
+      data = event.data.json();
+    } catch {
+      try {
+        data = { body: event.data.text() };
+      } catch {
+        data = {};
+      }
+    }
+  }
+
+  // Support exhaustif : payload FCM standard (notification + data), WebPush standard, ou data plat
+  const fcmNotif = data.notification || data.webpush?.notification || {};
+  const fcmData = data.data || {};
+
+  const orderId = fcmData.orderId || fcmNotif.data?.orderId || data.orderId || "";
+  const title =
+    fcmNotif.title ||
+    fcmData.title ||
+    data.title ||
+    "WariTrack — Closeuse";
+
+  const body =
+    fcmNotif.body ||
+    fcmData.body ||
+    data.body ||
+    (orderId ? `Nouvelle commande COD #${orderId}` : "Nouvelle commande à confirmer");
+
+  const targetUrl = toAbsolute(
+    fcmData.url ||
+    fcmNotif.click_action ||
+    fcmNotif.data?.url ||
+    data.url ||
+    (orderId ? `/?orderId=${orderId}` : "/")
+  );
+
+  const rawImage =
+    fcmNotif.imageUrl ||
+    fcmNotif.image ||
+    fcmData.imageUrl ||
+    fcmData.image ||
+    fcmData.productImageUrl ||
+    data.imageUrl ||
+    data.image;
+
+  const hasImage =
+    typeof rawImage === "string" &&
+    rawImage.startsWith("http") &&
+    !rawImage.includes("waritrack-brand-banner");
+  const image = hasImage ? rawImage : undefined;
+
+  const defaultIcon = toAbsolute("/icons/app-closeuse-native.png");
+  const badge = toAbsolute("/icons/badge-96.png");
+  const tag =
+    fcmData.tag ||
+    fcmNotif.tag ||
+    (orderId ? `waritrack-order-${orderId}` : `waritrack-closeuse-${Date.now()}`);
+
+  const notificationOptions = {
+    body,
+    icon: image || defaultIcon,
+    badge,
+    tag,
+    renotify: true,
+    requireInteraction: true,
+    vibrate: [250, 100, 250, 100, 250],
+    data: {
+      orderId,
+      url: targetUrl,
+      FCM_MSG: data,
+    },
+    ...(image ? { image } : {}),
+  };
+
+  event.waitUntil(
+    (async () => {
+      try {
+        const wl = await getWhiteLabelBranding();
+        let displayTitle = title;
+        if (wl?.brandName && !title.includes(wl.brandName)) {
+          displayTitle = `${wl.brandName} — ${title}`;
+        }
+        const resolvedIcon = resolveSafeIcon(wl?.logoUrl, notificationOptions.icon);
+        await self.registration.showNotification(displayTitle, {
+          ...notificationOptions,
+          icon: image || resolvedIcon,
+        });
+      } catch (err) {
+        await self.registration.showNotification(title, {
+          ...notificationOptions,
+          icon: toAbsolute("/icons/icon-192.png"),
+        });
+      }
+    })()
+  );
+});
+
+// ============================================================================
+// 2. ÉCOUTEUR CLIC NOTIFICATION — FOCALISE OU OUVRE LA PWA INSTALLEE
+// ============================================================================
 self.addEventListener("notificationclick", (event) => {
   event.stopImmediatePropagation();
   event.notification.close();
@@ -59,51 +192,34 @@ self.addEventListener("notificationclick", (event) => {
 
       // 4. Si une fenêtre active existe : la focaliser et naviguer dedans
       if (targetClient && "focus" in targetClient) {
-        const focused = await targetClient.focus();
-        const activeClient = focused || targetClient;
-        if (activeClient && "navigate" in activeClient) {
-          try {
-            await activeClient.navigate(targetUrl);
-          } catch {}
-        }
-        if (orderId) {
-          activeClient.postMessage({ type: "NAVIGATE_ORDER", orderId, url: targetUrl });
-        }
-        return;
+        try {
+          const focused = await targetClient.focus();
+          const activeClient = focused || targetClient;
+          if (activeClient && "navigate" in activeClient) {
+            try {
+              await activeClient.navigate(targetUrl);
+            } catch {}
+          }
+          if (orderId) {
+            activeClient.postMessage({ type: "NAVIGATE_ORDER", orderId, url: targetUrl });
+          }
+          return;
+        } catch {}
       }
 
-      // 5. Si aucune fenêtre n'est ouverte : ouvrir la PWA installée
+      // 5. Si aucune fenêtre n'est ouverte (PWA fermée) : ouvrir la PWA installée directement
       if (clients.openWindow) {
-        return await clients.openWindow(targetUrl);
+        try {
+          return await clients.openWindow(targetUrl);
+        } catch {}
       }
     })()
   );
 });
 
-self.addEventListener("install", () => {
-  self.skipWaiting();
-});
-
-self.addEventListener("activate", (event) => {
-  event.waitUntil(clients.claim());
-});
-
-function resolveSafeIcon(url, fallback) {
-  return typeof url === "string" && url.startsWith("https://") ? url : fallback;
-}
-
-async function getWhiteLabelBranding() {
-  try {
-    const cache = await caches.open("waritrack-whitelabel");
-    const res = await cache.match("/whitelabel.json");
-    if (!res) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-
-// 2. Import et initialisation du SDK Firebase Cloud Messaging
+// ============================================================================
+// 3. SECONDE COUCHE COMPATIBILITÉ FIREBASE SDK (SI CACHÉ / DISPONIBLE)
+// ============================================================================
 try {
   importScripts("https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js");
   importScripts("https://www.gstatic.com/firebasejs/10.13.0/firebase-messaging-compat.js");
@@ -133,7 +249,6 @@ try {
     const icon = resolveSafeIcon(wl?.logoUrl, toAbsolute("/icons/app-closeuse-native.png"));
     const badge = toAbsolute("/icons/badge-96.png");
 
-    // N'afficher de grande image que s'il s'agit d'une vraie image produit en HTTP/HTTPS
     const rawImage =
       payload?.notification?.imageUrl ||
       payload?.notification?.image ||
@@ -169,5 +284,5 @@ try {
     }
   });
 } catch (err) {
-  console.warn("[WariTrack SW Closeuse] Initialisation Firebase SW:", err);
+  // Ignoré : l'écouteur natif self.addEventListener("push") a déjà pris en charge la notification
 }
