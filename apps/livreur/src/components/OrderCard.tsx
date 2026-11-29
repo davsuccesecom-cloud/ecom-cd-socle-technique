@@ -20,6 +20,8 @@ import {
   formatCurrency,
   formatOrderProductDisplay,
   stripGpsInfo,
+  cleanCustomerNote,
+  cleanAddressLandmark,
   generateDeliverySlipNumber,
   LIVREUR_STATUS_LABELS,
   openPrintDialog,
@@ -110,9 +112,10 @@ export default function OrderCard({ order, team, livreurName, onCall, onEndCall,
   const directGpsCoords = (order as any).gpsCoordinates || (order.shopifyData as any)?.gpsCoordinates;
 
   const displayLocation = stripGpsInfo(cleanLivreurLocation(order.city, order.shopifyData?.locationHint));
-  const noteClean = stripGpsInfo(order.addressNote);
+  const noteClean = cleanAddressLandmark(order.addressNote);
   const distinctAddressNote =
     noteClean && noteClean.toLowerCase() !== displayLocation.toLowerCase() ? noteClean : "";
+  const clientNoteClean = cleanCustomerNote(order.notes);
   const mapsQuery = displayLocation
     ? encodeURIComponent(`${displayLocation} ${distinctAddressNote}`.trim())
     : null;
@@ -205,8 +208,8 @@ export default function OrderCard({ order, team, livreurName, onCall, onEndCall,
       {/* Localisation et repères de livraison strictement confidentiels */}
       {(displayLocation ||
         distinctAddressNote ||
+        clientNoteClean ||
         order.clientPhoneFormatted ||
-        (order.quantity && order.quantity > 1) ||
         (order.quantity && order.quantity > 1)) && (
         <div className="mb-2 space-y-1.5 rounded-xl bg-slate-50 dark:bg-slate-700/50 p-2.5 text-[11px] text-slate-600 dark:text-slate-300">
           {order.clientPhoneFormatted && (
@@ -250,9 +253,9 @@ export default function OrderCard({ order, team, livreurName, onCall, onEndCall,
             </p>
           )}
 
-          {order.notes && (
+          {clientNoteClean && (
             <div className="ml-5 mt-1 rounded-lg bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/50 p-2 text-[11px] text-amber-900 dark:text-amber-200">
-              <span className="font-semibold">Note / Instruction client :</span> « {order.notes} »
+              <span className="font-semibold">Note client :</span> « {clientNoteClean} »
             </div>
           )}
 

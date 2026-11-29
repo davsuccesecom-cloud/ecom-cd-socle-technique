@@ -16,7 +16,9 @@ import {
   AutoResizeTextarea,
   buildTelLink,
   buildWhatsAppLink,
+  cleanAddressLandmark,
   cleanClientName,
+  cleanCustomerNote,
   cleanOrderNumber,
   CLOSEUSE_STATUS_LABELS,
   ConfirmDialog,
@@ -178,9 +180,10 @@ export default function OrderCard({
   const displayProduct = formatOrderProductDisplay(order.product, order.quantity);
 
   const cityClean = stripGpsInfo(order.city);
-  const noteClean = stripGpsInfo(order.addressNote);
+  const noteClean = cleanAddressLandmark(order.addressNote);
   const distinctAddressNote =
     noteClean && noteClean.toLowerCase() !== cityClean.toLowerCase() ? noteClean : "";
+  const clientNoteClean = cleanCustomerNote(order.notes);
 
   const actions = ACTIONS_BY_STATUS[order.statutCloseuse] ?? [];
   const [localCallActive, setLocalCallActive] = useState(false);
@@ -431,9 +434,9 @@ export default function OrderCard({
         )}
 
 
-        {order.notes && (
+        {clientNoteClean && (
           <div className="rounded-lg bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/50 p-2 text-[11px] text-amber-900 dark:text-amber-200">
-            <span className="font-semibold">Note / Instruction client :</span> « {order.notes} »
+            <span className="font-semibold">Note client :</span> « {clientNoteClean} »
           </div>
         )}
 

@@ -297,7 +297,7 @@ function resolveClientName(data, fallback = "Client") {
     return fallback && fallback !== "Client Azify" ? fallback : "Client";
 }
 function extractNotesAndAddress(root) {
-    const address = String(root.address ||
+    let address = String(root.address ||
         root.adresse ||
         root.street ||
         root.quartier ||
@@ -305,7 +305,11 @@ function extractNotesAndAddress(root) {
         root.rue ||
         root.location ||
         "").trim();
-    const notes = String(root.note ||
+    // Élimine les libellés de repères fictifs "Position GPS automatique"
+    if (address.toLowerCase().includes("position gps automatique")) {
+        address = address.replace(/Position\s*GPS\s*automatique/gi, "").replace(/\(\s*[-–—]?\s*\)/g, "").trim();
+    }
+    const rawNotes = String(root.note ||
         root.notes ||
         root.clientNote ||
         root.orderNote ||
@@ -316,6 +320,23 @@ function extractNotesAndAddress(root) {
         root.message ||
         root.livraisonInstructions ||
         "").trim();
+    // Nettoyage strict des balises techniques de synchronisation hors-ligne
+    let notes = rawNotes
+        .replace(/\[\s*Synchronis[ée]\s*Hors[- ]?Ligne(?:\s*\([^)]*\))?\s*\]/gi, "")
+        .replace(/\(\s*Synchronis[ée]\s*Hors[- ]?Ligne(?:\s*\([^)]*\))?\s*\)/gi, "")
+        .replace(/\[\s*OFFLINE-[A-Z0-9-]+\s*\]/gi, "")
+        .replace(/\(\s*OFFLINE-[A-Z0-9-]+\s*\)/gi, "")
+        .replace(/OFFLINE-[A-Z0-9-]+/gi, "")
+        .replace(/\[\s*GPS\s*:[^\]]*\]/gi, "")
+        .replace(/\(\s*GPS\s*:[^)]*\)/gi, "")
+        .replace(/\s*[\-–—·•]\s*$/, "")
+        .replace(/^\s*[\-–—·•]\s*/, "")
+        .replace(/\(\s*[\-–—]\s*\)/g, "")
+        .replace(/\(\s*\)/g, "")
+        .trim();
+    if (/^[\-–—·•()\s]*$/.test(notes) || notes.toLowerCase() === "sans remarque particulière" || notes.toLowerCase() === "sans remarque particuliere") {
+        notes = "";
+    }
     let addressNote = "";
     if (address && notes) {
         addressNote = `${address} — (${notes})`;
@@ -327,7 +348,19 @@ function extractNotesAndAddress(root) {
         addressNote = notes;
     }
     else {
-        addressNote = String(root.addressNote || root.deliveryNote || "").trim();
+        const rawAddrNote = String(root.addressNote || root.deliveryNote || "").trim();
+        addressNote = rawAddrNote
+            .replace(/\[\s*Synchronis[ée]\s*Hors[- ]?Ligne(?:\s*\([^)]*\))?\s*\]/gi, "")
+            .replace(/\[\s*OFFLINE-[A-Z0-9-]+\s*\]/gi, "")
+            .replace(/OFFLINE-[A-Z0-9-]+/gi, "")
+            .replace(/Position\s*GPS\s*automatique/gi, "")
+            .replace(/\(\s*[\-–—]?\s*\)/g, "")
+            .replace(/^\s*[\-–—]\s*/, "")
+            .replace(/\s*[\-–—]\s*$/, "")
+            .trim();
+        if (/^[\-–—·•()\s]*$/.test(addressNote)) {
+            addressNote = "";
+        }
     }
     return {
         address,

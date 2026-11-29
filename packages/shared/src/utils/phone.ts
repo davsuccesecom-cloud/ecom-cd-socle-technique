@@ -223,6 +223,56 @@ export function stripGpsInfo(text?: string | null): string {
  * Construit un script WhatsApp SAV / Suivi ultra-professionnel, humain et contextualisé.
  * Élimine les bugs de double ## et les messages tronqués.
  */
+/**
+ * Nettoie les notes client en supprimant les tags techniques de synchronisation
+ * (ex: "[Synchronisé Hors-Ligne (OFFLINE-MX0EG75L-742)]")
+ */
+export function cleanCustomerNote(text?: string | null): string {
+  if (!text) return "";
+  let clean = text
+    .replace(/\[\s*Synchronis[ée]\s*Hors[- ]?Ligne(?:\s*\([^)]*\))?\s*\]/gi, "")
+    .replace(/\(\s*Synchronis[ée]\s*Hors[- ]?Ligne(?:\s*\([^)]*\))?\s*\)/gi, "")
+    .replace(/\[\s*OFFLINE-[A-Z0-9-]+\s*\]/gi, "")
+    .replace(/\(\s*OFFLINE-[A-Z0-9-]+\s*\)/gi, "")
+    .replace(/OFFLINE-[A-Z0-9-]+/gi, "")
+    .replace(/\[\s*GPS\s*:[^\]]*\]/gi, "")
+    .replace(/\(\s*GPS\s*:[^)]*\)/gi, "")
+    .replace(/\s*[\-–—·•]\s*$/, "")
+    .replace(/^\s*[\-–—·•]\s*/, "")
+    .replace(/\(\s*[\-–—]\s*\)/g, "")
+    .replace(/\(\s*\)/g, "")
+    .trim();
+
+  if (/^[\-–—·•()\s]*$/.test(clean) || clean.toLowerCase() === "sans remarque particulière" || clean.toLowerCase() === "sans remarque particuliere") {
+    return "";
+  }
+  return clean;
+}
+
+/**
+ * Nettoie les repères d'adresse pour ne garder que des vrais repères humains
+ * (élimine "Position GPS automatique", coordonnées et tags techniques)
+ */
+export function cleanAddressLandmark(text?: string | null): string {
+  if (!text) return "";
+  let clean = stripGpsInfo(text);
+  clean = cleanCustomerNote(clean);
+  clean = clean
+    .replace(/Position\s*GPS\s*automatique/gi, "")
+    .replace(/Position\s*GPS/gi, "")
+    .replace(/Rep[èe]re\s*:\s*/gi, "")
+    .replace(/\(\s*[\-–—]\s*\)/g, "")
+    .replace(/\(\s*\)/g, "")
+    .replace(/\s*[\-–—·•]\s*$/, "")
+    .replace(/^\s*[\-–—·•]\s*/, "")
+    .trim();
+
+  if (/^[\-–—·•()\s]*$/.test(clean)) {
+    return "";
+  }
+  return clean;
+}
+
 export function buildSavWhatsAppMessage(
   order: {
     clientName: string;

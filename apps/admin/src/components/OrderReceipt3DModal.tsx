@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Printer, Share2, X, MapPin, Phone, Package, ShieldCheck, RotateCcw } from "lucide-react";
-import type { AppUser, Order, Team } from "@ecomcod/shared";
+import { cleanAddressLandmark, stripGpsInfo, type AppUser, type Order, type Team } from "@ecomcod/shared";
 
 interface OrderReceipt3DModalProps {
   order: Order;
@@ -63,7 +63,7 @@ export default function OrderReceipt3DModal({
       `Réf : ${orderCode}`,
       `Client : ${order.clientName}`,
       `Tél : ${order.clientPhoneFormatted}`,
-      `Ville / Adresse : ${[order.city, order.addressNote].filter(Boolean).join(" — ") || "À préciser"}`,
+      `Ville / Adresse : ${[stripGpsInfo(order.city), cleanAddressLandmark(order.addressNote)].filter(Boolean).join(" — ") || "À préciser"}`,
       `Article : ${order.product} (Qté : ${order.quantity || 1})`,
       `*MONTANT À ENCAISSER : ${(order.amount || 0).toLocaleString("fr-FR")} ${currency}*`,
     ];
@@ -202,7 +202,7 @@ export default function OrderReceipt3DModal({
                   <div className="flex items-start gap-2">
                     <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" />
                     <span>
-                      {[order.city, order.addressNote].filter(Boolean).join(" — ") || "Adresse à confirmer au téléphone"}
+                      {[stripGpsInfo(order.city), cleanAddressLandmark(order.addressNote)].filter(Boolean).join(" — ") || "Adresse à confirmer au téléphone"}
                     </span>
                   </div>
                 </div>

@@ -286,7 +286,7 @@ export function extractNotesAndAddress(root: any): {
   notes: string;
   addressNote: string;
 } {
-  const address = String(
+  let address = String(
     root.address ||
     root.adresse ||
     root.street ||
@@ -297,7 +297,12 @@ export function extractNotesAndAddress(root: any): {
     ""
   ).trim();
 
-  const notes = String(
+  // Élimine les libellés de repères fictifs "Position GPS automatique"
+  if (address.toLowerCase().includes("position gps automatique")) {
+    address = address.replace(/Position\s*GPS\s*automatique/gi, "").replace(/\(\s*[-–—]?\s*\)/g, "").trim();
+  }
+
+  const rawNotes = String(
     root.note ||
     root.notes ||
     root.clientNote ||
@@ -311,6 +316,25 @@ export function extractNotesAndAddress(root: any): {
     ""
   ).trim();
 
+  // Nettoyage strict des balises techniques de synchronisation hors-ligne
+  let notes = rawNotes
+    .replace(/\[\s*Synchronis[ée]\s*Hors[- ]?Ligne(?:\s*\([^)]*\))?\s*\]/gi, "")
+    .replace(/\(\s*Synchronis[ée]\s*Hors[- ]?Ligne(?:\s*\([^)]*\))?\s*\)/gi, "")
+    .replace(/\[\s*OFFLINE-[A-Z0-9-]+\s*\]/gi, "")
+    .replace(/\(\s*OFFLINE-[A-Z0-9-]+\s*\)/gi, "")
+    .replace(/OFFLINE-[A-Z0-9-]+/gi, "")
+    .replace(/\[\s*GPS\s*:[^\]]*\]/gi, "")
+    .replace(/\(\s*GPS\s*:[^)]*\)/gi, "")
+    .replace(/\s*[\-–—·•]\s*$/, "")
+    .replace(/^\s*[\-–—·•]\s*/, "")
+    .replace(/\(\s*[\-–—]\s*\)/g, "")
+    .replace(/\(\s*\)/g, "")
+    .trim();
+
+  if (/^[\-–—·•()\s]*$/.test(notes) || notes.toLowerCase() === "sans remarque particulière" || notes.toLowerCase() === "sans remarque particuliere") {
+    notes = "";
+  }
+
   let addressNote = "";
   if (address && notes) {
     addressNote = `${address} — (${notes})`;
@@ -319,7 +343,19 @@ export function extractNotesAndAddress(root: any): {
   } else if (notes) {
     addressNote = notes;
   } else {
-    addressNote = String(root.addressNote || root.deliveryNote || "").trim();
+    const rawAddrNote = String(root.addressNote || root.deliveryNote || "").trim();
+    addressNote = rawAddrNote
+      .replace(/\[\s*Synchronis[ée]\s*Hors[- ]?Ligne(?:\s*\([^)]*\))?\s*\]/gi, "")
+      .replace(/\[\s*OFFLINE-[A-Z0-9-]+\s*\]/gi, "")
+      .replace(/OFFLINE-[A-Z0-9-]+/gi, "")
+      .replace(/Position\s*GPS\s*automatique/gi, "")
+      .replace(/\(\s*[\-–—]?\s*\)/g, "")
+      .replace(/^\s*[\-–—]\s*/, "")
+      .replace(/\s*[\-–—]\s*$/, "")
+      .trim();
+    if (/^[\-–—·•()\s]*$/.test(addressNote)) {
+      addressNote = "";
+    }
   }
 
   return {
