@@ -180,15 +180,18 @@ export function stripGpsRaw(text?: string | null): string {
 
 export function cleanProductTitleRaw(product?: string | null, root?: any): string {
   let p = String(product || "").trim();
-  if ((!p || p === "Produit Azify COD" || p === "Produit COD") && root && typeof root === "object") {
+  if ((!p || p === "Produit Azify COD" || p === "Produit COD" || p === "Article COD") && root && typeof root === "object") {
     p = String(
       root.productTitle ||
       root.product_title ||
       root.product ||
+      root.title ||
+      root.name ||
       root.offerTitle ||
       root.offer_title ||
       root.line_items?.[0]?.title ||
       root.line_items?.[0]?.name ||
+      root.line_items?.[0]?.product ||
       root.items?.[0]?.product ||
       root.items?.[0]?.title ||
       ""
@@ -197,7 +200,7 @@ export function cleanProductTitleRaw(product?: string | null, root?: any): strin
   while (/^\d+\s*x\s+/i.test(p)) {
     p = p.replace(/^\d+\s*x\s+/i, "").trim();
   }
-  return p && p !== "Produit Azify COD" ? p : "Article COD";
+  return p && p !== "Produit Azify COD" && p !== "Produit COD" && p !== "Article COD" ? p : "Article COD";
 }
 
 /**

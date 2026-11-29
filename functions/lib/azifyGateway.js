@@ -204,14 +204,17 @@ function stripGpsRaw(text) {
 }
 function cleanProductTitleRaw(product, root) {
     let p = String(product || "").trim();
-    if ((!p || p === "Produit Azify COD" || p === "Produit COD") && root && typeof root === "object") {
+    if ((!p || p === "Produit Azify COD" || p === "Produit COD" || p === "Article COD") && root && typeof root === "object") {
         p = String(root.productTitle ||
             root.product_title ||
             root.product ||
+            root.title ||
+            root.name ||
             root.offerTitle ||
             root.offer_title ||
             root.line_items?.[0]?.title ||
             root.line_items?.[0]?.name ||
+            root.line_items?.[0]?.product ||
             root.items?.[0]?.product ||
             root.items?.[0]?.title ||
             "").trim();
@@ -219,7 +222,7 @@ function cleanProductTitleRaw(product, root) {
     while (/^\d+\s*x\s+/i.test(p)) {
         p = p.replace(/^\d+\s*x\s+/i, "").trim();
     }
-    return p && p !== "Produit Azify COD" ? p : "Article COD";
+    return p && p !== "Produit Azify COD" && p !== "Produit COD" && p !== "Article COD" ? p : "Article COD";
 }
 /**
  * Extrait fidèlement le nom réel du client à partir des différentes structures
