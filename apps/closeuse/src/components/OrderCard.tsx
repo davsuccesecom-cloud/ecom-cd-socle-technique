@@ -317,18 +317,11 @@ export default function OrderCard({
     >
       {isCallActive && <CallBar onEndCall={handleEndCall} />}
 
-      {((team && order.teamId && order.teamId !== team.id) || order.teamName || order.shopifyData?.shopDomain) && (
+      {team && order.teamId && order.teamId !== team.id && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[10px]">
-          {team && order.teamId && order.teamId !== team.id && (
-            <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 font-medium text-amber-700 dark:text-amber-300">
-              🤝 Prêt d'équipe{order.teamName ? ` · ${order.teamName}` : ""}
-            </span>
-          )}
-          {order.shopifyData?.shopDomain && (
-            <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-700/60 px-2 py-0.5 font-medium text-slate-600 dark:text-slate-300">
-              🏪 {order.shopifyData.shopDomain.replace('.myshopify.com', '')}
-            </span>
-          )}
+          <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 font-medium text-amber-700 dark:text-amber-300">
+            🤝 Prêt d'équipe{order.teamName ? ` · ${order.teamName}` : ""}
+          </span>
         </div>
       )}
 
@@ -435,8 +428,8 @@ export default function OrderCard({
 
 
         {clientNoteClean && (
-          <div className="rounded-lg bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/50 p-2 text-[11px] text-amber-900 dark:text-amber-200">
-            <span className="font-semibold">Note client :</span> « {clientNoteClean} »
+          <div className="rounded-lg bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 p-2 text-[11px] text-amber-900 dark:text-amber-200">
+            <span className="font-bold">Note de commande client :</span> « {clientNoteClean} »
           </div>
         )}
 
@@ -643,12 +636,37 @@ export default function OrderCard({
 
         {/* Champ d'instructions d'appel directes pour le livreur */}
         <div className="mt-3.5 space-y-2 border-t border-slate-100 dark:border-slate-700/60 pt-3">
+          {clientNoteClean && (
+            <div className="rounded-xl border border-amber-300/80 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 p-2.5 text-[11px] text-amber-950 dark:text-amber-100 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-amber-900 dark:text-amber-200">
+                  📝 Note laissée par le client :
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInstructionsLivreur((prev) => {
+                      const trimmed = prev.trim();
+                      if (!trimmed) return clientNoteClean;
+                      if (trimmed.includes(clientNoteClean)) return trimmed;
+                      return `${trimmed} · ${clientNoteClean}`;
+                    });
+                  }}
+                  className="shrink-0 rounded-md border border-amber-400/70 bg-white dark:bg-amber-900/60 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:text-amber-100 hover:bg-amber-100 transition-colors"
+                >
+                  + Reprendre
+                </button>
+              </div>
+              <p className="font-medium leading-snug">« {clientNoteClean} »</p>
+            </div>
+          )}
+
           <label className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200">
             <span className="flex items-center gap-1.5">
               <MessageSquare className="h-3.5 w-3.5 text-brand" />
-              <span>Instructions pour le livreur (reçues au téléphone) :</span>
+              <span>Instructions pour le livreur (convenues au téléphone) :</span>
             </span>
-            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">📢 Transmis en direct</span>
+            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">📢 Transmis au livreur</span>
           </label>
 
           <textarea

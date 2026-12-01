@@ -338,14 +338,8 @@ function extractNotesAndAddress(root) {
         notes = "";
     }
     let addressNote = "";
-    if (address && notes) {
-        addressNote = `${address} — (${notes})`;
-    }
-    else if (address) {
+    if (address) {
         addressNote = address;
-    }
-    else if (notes) {
-        addressNote = notes;
     }
     else {
         const rawAddrNote = String(root.addressNote || root.deliveryNote || "").trim();
