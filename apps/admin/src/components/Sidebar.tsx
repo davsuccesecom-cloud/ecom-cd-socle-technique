@@ -1,6 +1,7 @@
 import { useState } from "react";
 import ThemeQuickPicker from "./ThemeQuickPicker";
 import WariTrackLogo from "./WariTrackLogo";
+import { openAzifyStudio } from "../utils/singleWindow";
 import { AzifyLogo } from "./ConnectorLogos";
 import { useTheme } from "../hooks/useTheme";
 import {
@@ -119,21 +120,7 @@ export default function Sidebar({
 
   const handleOpenAzify = (e: React.MouseEvent) => {
     e.preventDefault();
-    const azifyUrl = "https://azify.vercel.app/admin";
-    try {
-      const appWindow = window.open(
-        azifyUrl,
-        "AzifyStudioApp",
-        "menubar=no,toolbar=no,location=no,status=no,resizable=yes,scrollbars=yes,width=1320,height=880"
-      );
-      if (!appWindow || appWindow.closed || typeof appWindow.closed === "undefined") {
-        window.open(azifyUrl, "_blank", "noopener,noreferrer");
-      } else {
-        appWindow.focus();
-      }
-    } catch {
-      window.open(azifyUrl, "_blank", "noopener,noreferrer");
-    }
+    openAzifyStudio("https://azify.vercel.app/admin");
   };
 
   return (

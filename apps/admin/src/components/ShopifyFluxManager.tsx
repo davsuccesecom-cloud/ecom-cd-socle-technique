@@ -1453,8 +1453,8 @@ export default function ShopifyFluxManager({
                                 </button>
                                 <a
                                   href={verifyUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
+                                  target="azify_live_preview"
+                                  onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return; e.preventDefault(); const w = window.open(verifyUrl, "azify_live_preview"); w?.focus(); }}
                                   className="inline-flex items-center gap-1 text-xs font-semibold text-[#5E8E3E] hover:underline"
                                 >
                                   <span>Ouvrir</span>

@@ -22,6 +22,32 @@ export default function App() {
   // mauvais thème au chargement si "clair" était déjà choisi.
   useTheme();
 
+  // PWA Launch Handler (focus-existing) : ramène la fenêtre WariTrack existante au premier plan
+  // sans rouvrir un doublon, et relaie les liens profonds (?orderId=..., ?connect=...) dans la même fenêtre.
+  useEffect(() => {
+    const w = window as Window & {
+      launchQueue?: { setConsumer: (cb: (params: { targetURL?: string }) => void) => void };
+    };
+    if (!w.launchQueue?.setConsumer) return;
+    try {
+      w.launchQueue.setConsumer((params) => {
+        window.focus();
+        if (!params?.targetURL) return;
+        try {
+          const parsed = new URL(params.targetURL);
+          if (parsed.origin !== window.location.origin) return;
+          const next = parsed.pathname + parsed.search + parsed.hash;
+          const curr = window.location.pathname + window.location.search + window.location.hash;
+          if (parsed.pathname === "/" && !parsed.search && !parsed.hash) return;
+          if (next !== curr) {
+            window.history.pushState({}, "", next);
+            window.dispatchEvent(new PopStateEvent("popstate"));
+          }
+        } catch {}
+      });
+    } catch {}
+  }, []);
+
   // Détection du retour d'authentification popup OAuth Meta direct
   useEffect(() => {
     if (window.opener && window.location.hash && window.location.hash.includes("access_token=")) {

@@ -8,6 +8,7 @@ import {
   updateDoc,
 } from "firebase/firestore";
 import { AFRICA_COUNTRIES, ConfirmDialog, getDb } from "@ecomcod/shared";
+import { LIVE_STORE_WINDOW_NAME, openLiveStorefront } from "../utils/singleWindow";
 import type {
   ShopifyConnection,
   ShopifyCountryRoute,
@@ -1177,8 +1178,12 @@ export default function AzifyFluxManager({
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
                               <a
                                 href={`https://${conn.shopDomain}`}
-                                target="_blank"
-                                rel="noreferrer"
+                                target={LIVE_STORE_WINDOW_NAME}
+                                onClick={(e) => {
+                                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                                  e.preventDefault();
+                                  openLiveStorefront(`https://${conn.shopDomain}`);
+                                }}
                                 className="inline-flex items-center gap-1 font-mono text-slate-300 hover:text-amber-400 hover:underline"
                               >
                                 <span>{conn.shopDomain}</span>

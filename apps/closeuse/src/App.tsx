@@ -32,6 +32,28 @@ export default function App() {
   const [claims, setClaims] = useState<SessionClaims | null>(() => getStoredClaims());
   const accessLinkId = getAccessLinkId();
 
+  // PWA Launch Handler (focus-existing) : ramène la fenêtre déjà ouverte sans doublon
+  useEffect(() => {
+    const w = window as Window & {
+      launchQueue?: { setConsumer: (cb: (params: { targetURL?: string }) => void) => void };
+    };
+    if (!w.launchQueue?.setConsumer) return;
+    try {
+      w.launchQueue.setConsumer((params) => {
+        window.focus();
+        if (!params?.targetURL) return;
+        try {
+          const parsed = new URL(params.targetURL);
+          if (parsed.origin !== window.location.origin) return;
+          if (parsed.search && parsed.search !== window.location.search) {
+            window.history.replaceState({}, "", `${parsed.pathname}${parsed.search}${parsed.hash}`);
+            window.dispatchEvent(new PopStateEvent("popstate"));
+          }
+        } catch {}
+      });
+    } catch {}
+  }, []);
+
   useEffect(() => {
     if (!firebaseUser) {
       setClaims(null);
