@@ -1,4 +1,4 @@
-import React, { useId } from "react";
+import React, { useEffect, useId, useState } from "react";
 
 interface WariTrackLogoProps {
   size?: "sm" | "md" | "lg" | "xl";
@@ -47,7 +47,12 @@ export default function WariTrackLogo({
     xl: "text-xs",
   }[size];
 
-  const hasCustomLogo = Boolean(customLogoUrl && customLogoUrl.trim().length > 0);
+  const [imgFailed, setImgFailed] = useState(false);
+  useEffect(() => {
+    setImgFailed(false);
+  }, [customLogoUrl]);
+
+  const hasCustomLogo = Boolean(customLogoUrl && customLogoUrl.trim().length > 0 && !imgFailed);
   const displayBrand = customBrandName?.trim();
 
   return (
@@ -65,6 +70,7 @@ export default function WariTrackLogo({
           <img
             src={customLogoUrl!}
             alt={displayBrand || "Logo"}
+            onError={() => setImgFailed(true)}
             className="h-full w-full rounded-xl object-cover"
           />
         ) : (
