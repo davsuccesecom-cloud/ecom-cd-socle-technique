@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo, type ReactNode } from "react";
-import { collection, doc, onSnapshot, setDoc, deleteDoc, query, orderBy, where, addDoc, getDocs, limit } from "firebase/firestore";
+import { collection, doc, onSnapshot, setDoc, deleteDoc, writeBatch, query, orderBy, where, addDoc, getDocs, limit } from "firebase/firestore";
 import { getDb, ConfirmDialog, useRemunerationTotals } from "@ecomcod/shared";
 import type { Team, Order, CashSettlementEntry, CodCountryInsight, CodCountryInsightNote, ProductStock } from "@ecomcod/shared";
 import {
@@ -1528,15 +1528,45 @@ export default function AiAssistant({
   }, [initialPrompt, historyLoaded, loading]);
 
   const handleClearHistory = async () => {
+    if (!workspaceId || clearingBusy) return;
+    const idsToDelete = messages.map((m) => m.id);
+    // Retour visuel instantané : ferme la modale et vide l'écran immédiatement sans bloquer sur "Validation..."
+    setConfirmClearOpen(false);
+    setMessages([]);
+    setErrorMsg("");
+    if (idsToDelete.length === 0) return;
+
     setClearingBusy(true);
     try {
       const db = getDb();
-      for (const m of messages) {
-        await deleteDoc(doc(db, "workspaces", workspaceId, "aiAssistantChats", m.id));
+      const BATCH_SIZE = 450;
+      const commits: Promise<void>[] = [];
+      for (let i = 0; i < idsToDelete.length; i += BATCH_SIZE) {
+        const batch = writeBatch(db);
+        const slice = idsToDelete.slice(i, i + BATCH_SIZE);
+        for (const id of slice) {
+          batch.delete(doc(db, "workspaces", workspaceId, "aiAssistantChats", id));
+        }
+        commits.push(batch.commit());
       }
-      setConfirmClearOpen(false);
+      await Promise.all(commits);
+    } catch (err) {
+      console.warn("handleClearHistory: erreur batch Firestore", err);
+      setErrorMsg("Certains messages n'ont pas pu être effacés sur le serveur. Vérifiez votre connexion.");
     } finally {
       setClearingBusy(false);
+    }
+  };
+
+  const handleDeleteMessage = async (messageId: string) => {
+    if (!workspaceId) return;
+    setMessages((prev) => prev.filter((item) => item.id !== messageId));
+    try {
+      const db = getDb();
+      await deleteDoc(doc(db, "workspaces", workspaceId, "aiAssistantChats", messageId));
+    } catch (err) {
+      console.warn("handleDeleteMessage: erreur suppression Firestore", err);
+      setErrorMsg("Impossible de supprimer ce message sur le serveur.");
     }
   };
 
@@ -1987,7 +2017,18 @@ export default function AiAssistant({
                           <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-brand px-4 py-2.5 text-xs leading-relaxed text-white shadow-sm sm:text-sm">
                             {m.content}
                           </div>
-                          <span className="mt-1 text-[10px] text-slate-500">{formatTime(m.timestamp)}</span>
+                          <div className="mt-1 flex items-center gap-2 text-[10px] text-slate-500">
+                            <span>{formatTime(m.timestamp)}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteMessage(m.id)}
+                              title="Supprimer ce message (sans impact sur la comptabilité)"
+                              className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-slate-500 transition hover:text-rose-400"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              <span>Supprimer</span>
+                            </button>
+                          </div>
                         </div>
                       ) : (
                         <div key={m.id} className="flex gap-3">
@@ -2069,6 +2110,15 @@ export default function AiAssistant({
                                   <Copy className="h-3 w-3" />
                                 )}
                                 <span>{copiedId === m.id ? "Copié" : "Copier"}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteMessage(m.id)}
+                                title="Supprimer ce message de la conversation (aucun impact sur la comptabilité)"
+                                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition hover:text-rose-400"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                <span>Supprimer</span>
                               </button>
                             </div>
                           </div>
@@ -2277,7 +2327,7 @@ export default function AiAssistant({
       <ConfirmDialog
         open={confirmClearOpen}
         title="Réinitialiser la session d'analyse"
-        message="Voulez-vous vraiment effacer l'historique de cette conversation avec l'Analyste Direction ?"
+        message="Efface uniquement l'historique visuel de cette conversation avec l'Analyste Direction. Vos commandes, votre comptabilité, la caisse livreurs et vos bilans restent 100 % intacts."
         confirmLabel="Effacer l'historique"
         danger
         loading={clearingBusy}

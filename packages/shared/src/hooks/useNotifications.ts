@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { collection, deleteDoc, doc, getDoc, limit, onSnapshot, orderBy, query, updateDoc, where } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, limit, onSnapshot, orderBy, query, updateDoc, where, writeBatch } from "firebase/firestore";
 import { getDb } from "../firebase";
 import { triggerSystemNotification } from "../utils/systemNotification";
 
@@ -271,9 +271,17 @@ export function useNotifications(workspaceId: string | null, userId: string | nu
     const toDelete = [...notifications];
     setNotifications([]);
     const db = getDb();
-    await Promise.all(
-      toDelete.map((n) => deleteDoc(doc(db, "workspaces", workspaceId, "notifications", n.id)).catch(() => {}))
-    );
+    try {
+      for (let i = 0; i < toDelete.length; i += 450) {
+        const batch = writeBatch(db);
+        for (const n of toDelete.slice(i, i + 450)) {
+          batch.delete(doc(db, "workspaces", workspaceId, "notifications", n.id));
+        }
+        await batch.commit();
+      }
+    } catch (err) {
+      console.warn("clearAllNotifications: erreur batch Firestore", err);
+    }
   };
 
   return {
