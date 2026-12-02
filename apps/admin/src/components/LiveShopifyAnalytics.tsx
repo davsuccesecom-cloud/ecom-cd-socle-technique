@@ -41,7 +41,7 @@ interface LiveShopifyAnalyticsProps {
   };
   tauxConfirmation: number;
   tauxLivraisonReelle: number;
-  onNavigateToOrders?: () => void;
+  onNavigateToOrders?: (filter?: "a_confirmer" | "a_livrer" | "a_traiter") => void;
   onNavigateToAi?: (prompt?: string) => void;
 }
 
@@ -167,9 +167,9 @@ export default function LiveShopifyAnalytics({
   const currentTimeFormatted = `${String(currentHour).padStart(2, "0")}:${currentMinute}`;
   const currentHourLabel = `${String(currentHour).padStart(2, "0")}h`;
 
-  // Utilise les commandes déjà chargées en mémoire par le listener Firestore existant (0 requête supplémentaire)
+  // Utilise toutes les commandes en mémoire (tous jours confondus, indépendant du filtre Jour/Semaine)
   const baseLiveOrders = useMemo(() => {
-    return allOrders && allOrders.length > 0 ? allOrders : orders;
+    return allOrders !== undefined ? allOrders : orders;
   }, [allOrders, orders]);
 
   // =========================================================================
@@ -793,21 +793,44 @@ export default function LiveShopifyAnalytics({
     };
   }, [baseLiveOrders, isDayPreset, isWeekPreset, isMonthPreset, nowTime, currentHour, periodLabel]);
 
-  // Colis en cours sur le terrain (calcul local en mémoire)
+  // Début de la journée en cours pour repérer les anciennes commandes non traitées (hier, semaine, etc.)
+  const startOfTodayMs = useMemo(
+    () => new Date(nowTime.getFullYear(), nowTime.getMonth(), nowTime.getDate(), 0, 0, 0, 0).getTime(),
+    [nowTime]
+  );
+
+  // Colis en cours sur le terrain (tous jours confondus : aujourd'hui, hier, semaine — tant que non classés)
   const pendingDeliveryOrders = useMemo(
     () =>
-      baseLiveOrders.filter(
-        (o) =>
-          (o.statutCloseuse === "en_cours" ||
-            o.statutCloseuse === "programme" ||
-            o.statutLivreur === "recu" ||
-            o.statutLivreur === "en_route") &&
-          o.statutLivreur !== "livre" &&
-          o.statutLivreur !== "injoignable"
-      ),
+      baseLiveOrders.filter((o) => {
+        const isFinal =
+          o.statutLivreur === "livre" ||
+          o.statutLivreur === "injoignable" ||
+          o.statutCloseuse === "livre" ||
+          o.statutCloseuse === "rejete" ||
+          o.statutCloseuse === "injoignable" ||
+          o.statutCloseuse === "indisponible";
+        if (isFinal) return false;
+        return (
+          o.statutCloseuse === "en_cours" ||
+          o.statutCloseuse === "programme" ||
+          o.statutLivreur === "recu" ||
+          o.statutLivreur === "en_route"
+        );
+      }),
     [baseLiveOrders]
   );
   const pendingDeliveryCount = pendingDeliveryOrders.length;
+
+  // Anciennes commandes confirmées/en cours des jours précédents (hier, semaine...) toujours non livrées/classées
+  const olderDeliveryCount = useMemo(
+    () =>
+      pendingDeliveryOrders.filter((o) => {
+        const ts = getOrderTimestamp(o);
+        return ts > 0 && ts < startOfTodayMs;
+      }).length,
+    [pendingDeliveryOrders, startOfTodayMs]
+  );
 
   // Colis dont le délai de traitement ou tournée est dépassé (> 12h)
   const lateDeliveryCount = useMemo(() => {
@@ -817,7 +840,7 @@ export default function LiveShopifyAnalytics({
       const startTime =
         o.timestamps?.assignedToLivreur ||
         o.timestamps?.closeuseDecidedAt ||
-        o.timestamps?.received ||
+        getOrderTimestamp(o) ||
         0;
       return startTime > 0 && nowMs - startTime > TWELVE_HOURS_MS;
     }).length;
@@ -829,19 +852,35 @@ export default function LiveShopifyAnalytics({
     [pendingDeliveryOrders]
   );
 
-  // Commandes urgentes à appeler à chaud (statut nouveau)
+  // Commandes urgentes à appeler à chaud (tous jours confondus : hier, semaine, aujourd'hui — tant que statut nouveau)
   const urgentOrders = useMemo(
-    () => baseLiveOrders.filter((o) => o.statutCloseuse === "nouveau"),
+    () =>
+      baseLiveOrders.filter(
+        (o) =>
+          (!o.statutCloseuse || o.statutCloseuse === "nouveau") &&
+          o.statutLivreur !== "livre" &&
+          o.statutLivreur !== "injoignable"
+      ),
     [baseLiveOrders]
   );
   const urgentCount = urgentOrders.length;
+
+  // Anciennes commandes non confirmées des jours précédents (hier, semaine...) à traiter et classer impérativement
+  const olderUrgentCount = useMemo(
+    () =>
+      urgentOrders.filter((o) => {
+        const ts = getOrderTimestamp(o);
+        return ts > 0 && ts < startOfTodayMs;
+      }).length,
+    [urgentOrders, startOfTodayMs]
+  );
 
   // Commandes à confirmer dont le délai de traitement est dépassé (> 15 minutes)
   const lateConfirmationCount = useMemo(() => {
     const FIFTEEN_MINS_MS = 15 * 60 * 1000;
     const nowMs = nowTime.getTime();
     return urgentOrders.filter((o) => {
-      const received = o.timestamps?.received || 0;
+      const received = getOrderTimestamp(o);
       return received > 0 && nowMs - received > FIFTEEN_MINS_MS;
     }).length;
   }, [urgentOrders, nowTime]);
@@ -915,11 +954,11 @@ export default function LiveShopifyAnalytics({
 
   return (
     <div className="space-y-3.5">
-      {/* 1. Bandeau de Sécurité Financière : Encaissé vs Circulation (Compact & Allégé) */}
+      {/* 1. Bandeau de Sécurité Financière : Encaissé vs Circulation (Lueur UI Colorée) */}
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        <div className="flex items-center justify-between rounded-xl border border-emerald-300 dark:border-emerald-500/25 bg-emerald-50/70 dark:bg-emerald-500/10 px-3.5 py-2 shadow-xs transition-all">
+        <div className="wt-glow-emerald flex items-center justify-between rounded-xl border border-emerald-300/80 dark:border-emerald-500/30 px-3.5 py-2.5 transition-all hover:border-emerald-400 dark:hover:border-emerald-400/45">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-7.5 w-7.5 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 shrink-0">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-400/40 dark:border-emerald-500/35 bg-emerald-500/15 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 shrink-0 shadow-[0_0_14px_-2px_rgba(16,185,129,0.4)]">
               <PackageCheck className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
             </div>
             <div className="min-w-0">
@@ -930,14 +969,14 @@ export default function LiveShopifyAnalytics({
               </p>
             </div>
           </div>
-          <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 shrink-0">
+          <span className="rounded-full border border-emerald-300/70 dark:border-emerald-500/30 bg-emerald-500/15 dark:bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 shrink-0">
             {displayTotals.livraisons} livraison{displayTotals.livraisons > 1 ? "s" : ""} validée{displayTotals.livraisons > 1 ? "s" : ""}
           </span>
         </div>
 
-        <div className="flex items-center justify-between rounded-xl border border-sky-300 dark:border-sky-500/25 bg-sky-50/70 dark:bg-sky-500/10 px-3.5 py-2 shadow-xs transition-all">
+        <div className="wt-glow-sky flex items-center justify-between rounded-xl border border-sky-300/80 dark:border-sky-500/30 px-3.5 py-2.5 transition-all hover:border-sky-400 dark:hover:border-sky-400/45">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-7.5 w-7.5 sm:h-8 sm:w-8 items-center justify-center rounded-lg border border-sky-500/30 bg-sky-500/20 text-sky-600 dark:text-sky-400 shrink-0">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-sky-400/40 dark:border-sky-500/35 bg-sky-500/15 dark:bg-sky-500/20 text-sky-700 dark:text-sky-400 shrink-0 shadow-[0_0_14px_-2px_rgba(14,165,233,0.4)]">
               <TrendingUp className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
             </div>
             <div className="min-w-0">
@@ -948,112 +987,140 @@ export default function LiveShopifyAnalytics({
               </p>
             </div>
           </div>
-          <span className="rounded-full bg-sky-500/20 px-2 py-0.5 text-[11px] font-semibold text-sky-800 dark:text-sky-300 shrink-0">
+          <span className="rounded-full border border-sky-300/70 dark:border-sky-500/30 bg-sky-500/15 dark:bg-sky-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-sky-800 dark:text-sky-300 shrink-0">
             {pendingDeliveryCount} colis sur le terrain
           </span>
         </div>
       </div>
 
-      {/* 2. Bannières d'Action Rapide : Style Authentique & Stable (Design Conforme Maquette Validée) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
-        {/* Volet 1 : Tournées & Livraisons */}
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-sky-300/80 dark:border-sky-500/30 bg-sky-50/70 dark:bg-gradient-to-r dark:from-sky-950/40 dark:via-sky-900/15 dark:to-surface-raised p-3 sm:p-3.5 shadow-xs transition-all hover:border-sky-400 dark:hover:border-sky-500/40">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="relative shrink-0">
-              <img
-                src="/icons/app-livreur-native.png"
-                alt="Tournées et Livraisons"
-                className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl object-cover border border-sky-400/40 bg-slate-900 shadow-xs ring-1 ring-sky-500/20"
-              />
-              <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] sm:h-4.5 sm:min-w-[18px] items-center justify-center rounded-full px-1 text-[9px] sm:text-[10px] font-black ring-1 ring-slate-950 bg-sky-500 text-slate-950">
-                {pendingDeliveryCount}
-              </span>
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="rounded-full bg-sky-100 dark:bg-sky-500/20 border border-sky-300 dark:border-sky-500/30 px-2 py-0.5 text-[9px] font-bold text-sky-800 dark:text-sky-300 uppercase tracking-wider">
-                  Tournées &amp; Livraisons
-                </span>
-                {lateDeliveryCount > 0 && (
-                  <span className="rounded-full bg-rose-500/20 border border-rose-500/30 px-2 py-0.5 text-[9px] font-bold text-rose-300 uppercase tracking-wider">
-                    {lateDeliveryCount} &gt; 12h
+      {/* 2. Bannières d'Action Rapide : Masquées si 0 commande à traiter · Inclut toujours les anciennes commandes non traitées (hier, semaine...) */}
+      {(pendingDeliveryCount > 0 || urgentCount > 0) && (
+        <div
+          className={`grid gap-2.5 sm:gap-3 ${
+            pendingDeliveryCount > 0 && urgentCount > 0
+              ? "grid-cols-1 sm:grid-cols-2"
+              : "grid-cols-1"
+          }`}
+        >
+          {/* Volet 1 : Tournées & Livraisons (Affiché uniquement si colis à livrer > 0, tous jours confondus) */}
+          {pendingDeliveryCount > 0 && (
+            <div className="wt-glow-sky flex items-center justify-between gap-3 rounded-2xl border border-sky-300/85 dark:border-sky-500/35 p-3 sm:p-3.5 transition-all hover:border-sky-400 dark:hover:border-sky-400/50">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="relative shrink-0">
+                  <img
+                    src="/icons/app-livreur-native.png"
+                    alt="Tournées et Livraisons"
+                    className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl object-cover border border-sky-400/50 bg-slate-900 shadow-[0_4px_14px_-3px_rgba(14,165,233,0.45)] ring-1 ring-sky-500/25"
+                  />
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] sm:h-4.5 sm:min-w-[18px] items-center justify-center rounded-full px-1 text-[9px] sm:text-[10px] font-black ring-1 ring-white dark:ring-slate-950 bg-sky-500 text-slate-950 tabular-nums">
+                    {pendingDeliveryCount}
                   </span>
-                )}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="rounded-full bg-sky-100 dark:bg-sky-500/20 border border-sky-400/70 dark:border-sky-500/35 px-2 py-0.5 text-[9px] font-bold text-sky-900 dark:text-sky-200 uppercase tracking-wider shadow-sm">
+                      Tournées &amp; Livraisons
+                    </span>
+                    {olderDeliveryCount > 0 && (
+                      <span className="rounded-full bg-amber-100 dark:bg-amber-500/25 border border-amber-400/70 dark:border-amber-500/40 px-2 py-0.5 text-[9px] font-bold text-amber-900 dark:text-amber-200 uppercase tracking-wider tabular-nums">
+                        dont {olderDeliveryCount} j. préc.
+                      </span>
+                    )}
+                    {lateDeliveryCount > 0 && (
+                      <span className="rounded-full bg-rose-100 dark:bg-rose-500/25 border border-rose-400/70 dark:border-rose-500/40 px-2 py-0.5 text-[9px] font-bold text-rose-800 dark:text-rose-200 uppercase tracking-wider tabular-nums">
+                        {lateDeliveryCount} &gt; 12h
+                      </span>
+                    )}
+                  </div>
+                  <h4 className="text-xs sm:text-sm font-bold text-slate-950 dark:text-white mt-0.5 truncate tabular-nums">
+                    {pendingDeliveryCount} commande{pendingDeliveryCount > 1 ? "s" : ""} confirmée{pendingDeliveryCount > 1 ? "s" : ""} à livrer
+                  </h4>
+                  <p className="text-[11px] text-slate-700 dark:text-slate-200/85 leading-tight mt-0.5 line-clamp-1 sm:truncate">
+                    {olderDeliveryCount > 0
+                      ? `Inclut ${olderDeliveryCount} ancienne${olderDeliveryCount > 1 ? "s" : ""} commande${olderDeliveryCount > 1 ? "s" : ""} non traitée${olderDeliveryCount > 1 ? "s" : ""} (jours préc.) · À livrer et classer.`
+                      : "Chaque heure de retard réduit le taux de succès client · Activez vos livreurs."}
+                  </p>
+                </div>
               </div>
-              <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 mt-0.5 truncate">
-                {pendingDeliveryCount} commande{pendingDeliveryCount > 1 ? "s" : ""} confirmée{pendingDeliveryCount > 1 ? "s" : ""} à livrer
-              </h4>
-              <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-tight mt-0.5 line-clamp-1 sm:truncate">
-                Chaque heure de retard réduit le taux de succès client · Activez vos livreurs.
-              </p>
+              {onNavigateToOrders && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateToOrders("a_livrer")}
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1 rounded-xl px-3.5 py-2 text-xs font-bold shadow-[0_4px_14px_-3px_rgba(14,165,233,0.45)] transition-all shrink-0 cursor-pointer bg-sky-500 hover:bg-sky-400 active:bg-sky-600 text-slate-950"
+                >
+                  <span>Livrer</span>
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
-          </div>
-          {onNavigateToOrders && (
-            <button
-              type="button"
-              onClick={onNavigateToOrders}
-              className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs font-bold shadow-xs transition-colors shrink-0 cursor-pointer bg-sky-500 hover:bg-sky-400 active:bg-sky-600 text-slate-950"
-            >
-              <span>Livrer</span>
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </button>
           )}
-        </div>
 
-        {/* Volet 2 : Appels WhatsApp */}
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-300/80 dark:border-amber-500/30 bg-amber-50/70 dark:bg-gradient-to-r dark:from-amber-950/40 dark:via-amber-900/15 dark:to-surface-raised p-3 sm:p-3.5 shadow-xs transition-all hover:border-amber-400 dark:hover:border-amber-500/40">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="relative shrink-0">
-              <img
-                src="/icons/app-closeuse-native.png"
-                alt="Appels WhatsApp"
-                className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl object-cover border border-amber-400/40 bg-slate-900 shadow-xs ring-1 ring-amber-500/20"
-              />
-              <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] sm:h-4.5 sm:min-w-[18px] items-center justify-center rounded-full px-1 text-[9px] sm:text-[10px] font-black ring-1 ring-slate-950 bg-amber-500 text-slate-950">
-                {urgentCount}
-              </span>
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="rounded-full bg-amber-100 dark:bg-amber-500/20 border border-amber-300 dark:border-amber-500/30 px-2 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wider">
-                  Appels WhatsApp
-                </span>
-                {lateConfirmationCount > 0 && (
-                  <span className="rounded-full bg-rose-500/20 border border-rose-500/30 px-2 py-0.5 text-[9px] font-bold text-rose-300 uppercase tracking-wider">
-                    {lateConfirmationCount} &gt; 15m
+          {/* Volet 2 : Appels WhatsApp (Affiché uniquement si commandes à confirmer > 0, tous jours confondus) */}
+          {urgentCount > 0 && (
+            <div className="wt-glow-amber flex items-center justify-between gap-3 rounded-2xl border border-amber-300/85 dark:border-amber-500/35 p-3 sm:p-3.5 transition-all hover:border-amber-400 dark:hover:border-amber-400/50">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="relative shrink-0">
+                  <img
+                    src="/icons/app-closeuse-native.png"
+                    alt="Appels WhatsApp"
+                    className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl object-cover border border-amber-400/50 bg-slate-900 shadow-[0_4px_14px_-3px_rgba(245,158,11,0.45)] ring-1 ring-amber-500/25"
+                  />
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] sm:h-4.5 sm:min-w-[18px] items-center justify-center rounded-full px-1 text-[9px] sm:text-[10px] font-black ring-1 ring-white dark:ring-slate-950 bg-amber-500 text-slate-950 tabular-nums">
+                    {urgentCount}
                   </span>
-                )}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="rounded-full bg-amber-100 dark:bg-amber-500/20 border border-amber-400/70 dark:border-amber-500/35 px-2 py-0.5 text-[9px] font-bold text-amber-900 dark:text-amber-200 uppercase tracking-wider shadow-sm">
+                      Appels WhatsApp
+                    </span>
+                    {olderUrgentCount > 0 && (
+                      <span className="rounded-full bg-rose-100 dark:bg-rose-500/25 border border-rose-400/70 dark:border-rose-500/40 px-2 py-0.5 text-[9px] font-bold text-rose-800 dark:text-rose-200 uppercase tracking-wider tabular-nums">
+                        dont {olderUrgentCount} j. préc.
+                      </span>
+                    )}
+                    {lateConfirmationCount > 0 && (
+                      <span className="rounded-full bg-rose-100 dark:bg-rose-500/25 border border-rose-400/70 dark:border-rose-500/40 px-2 py-0.5 text-[9px] font-bold text-rose-800 dark:text-rose-200 uppercase tracking-wider tabular-nums">
+                        {lateConfirmationCount} &gt; 15m
+                      </span>
+                    )}
+                  </div>
+                  <h4 className="text-xs sm:text-sm font-bold text-slate-950 dark:text-white mt-0.5 truncate tabular-nums">
+                    {urgentCount} commande{urgentCount > 1 ? "s" : ""} à confirmer
+                  </h4>
+                  <p className="text-[11px] text-slate-700 dark:text-slate-200/85 leading-tight mt-0.5 line-clamp-1 sm:truncate">
+                    {olderUrgentCount > 0
+                      ? `Inclut ${olderUrgentCount} ancienne${olderUrgentCount > 1 ? "s" : ""} commande${olderUrgentCount > 1 ? "s" : ""} non traitée${olderUrgentCount > 1 ? "s" : ""} (jours préc.) · À traiter et classer.`
+                      : "Le taux de closing est divisé par 2 après 15 min · Intervenez à chaud."}
+                  </p>
+                </div>
               </div>
-              <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 mt-0.5 truncate">
-                {urgentCount} commande{urgentCount > 1 ? "s" : ""} à confirmer
-              </h4>
-              <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-tight mt-0.5 line-clamp-1 sm:truncate">
-                Le taux de closing est divisé par 2 après 15 min · Intervenez à chaud.
-              </p>
+              {onNavigateToOrders && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateToOrders("a_confirmer")}
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1 rounded-xl px-3.5 py-2 text-xs font-bold shadow-[0_4px_14px_-3px_rgba(245,158,11,0.45)] transition-all shrink-0 cursor-pointer bg-amber-500 hover:bg-amber-400 active:bg-amber-600 text-slate-950"
+                >
+                  <span>Appeler</span>
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
-          </div>
-          {onNavigateToOrders && (
-            <button
-              type="button"
-              onClick={onNavigateToOrders}
-              className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs font-bold shadow-xs transition-colors shrink-0 cursor-pointer bg-amber-500 hover:bg-amber-400 active:bg-amber-600 text-slate-950"
-            >
-              <span>Appeler</span>
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </button>
           )}
         </div>
-      </div>
+      )}
 
       {/* 3. Cockpit Live & Tracé Évolutif Authentique */}
-      <div className="rounded-2xl border border-surface-border bg-surface-raised shadow-sm overflow-hidden">
+      <div className="rounded-2xl border border-surface-border bg-surface-raised overflow-hidden">
         {/* Barre des 4 Métriques Interactives */}
         <div className="grid grid-cols-2 divide-y divide-surface-border lg:grid-cols-4 lg:divide-x lg:divide-y-0">
           <button
             type="button"
             onClick={() => setMetric("ca")}
             className={`flex flex-col justify-between border-b-2 p-4 text-left transition-all cursor-pointer ${
-              metric === "ca" ? "border-b-brand bg-brand-light/20" : "border-b-transparent hover:bg-surface/30"
+              metric === "ca"
+                ? "border-b-brand bg-brand-light/40 dark:bg-brand-light/20"
+                : "border-b-transparent hover:bg-surface/40"
             }`}
           >
             <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -1073,7 +1140,9 @@ export default function LiveShopifyAnalytics({
             type="button"
             onClick={() => setMetric("orders")}
             className={`flex flex-col justify-between border-b-2 p-4 text-left transition-all border-l border-surface-border lg:border-l cursor-pointer ${
-              metric === "orders" ? "border-b-brand bg-brand-light/20" : "border-b-transparent hover:bg-surface/30"
+              metric === "orders"
+                ? "border-b-sky-500 bg-sky-50/80 dark:bg-sky-500/10"
+                : "border-b-transparent hover:bg-surface/40"
             }`}
           >
             <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -1094,7 +1163,9 @@ export default function LiveShopifyAnalytics({
             type="button"
             onClick={() => setMetric("deliveries")}
             className={`flex flex-col justify-between border-b-2 border-t border-surface-border p-4 text-left transition-all lg:border-l lg:border-t-0 cursor-pointer ${
-              metric === "deliveries" ? "border-b-brand bg-brand-light/20" : "border-b-transparent hover:bg-surface/30"
+              metric === "deliveries"
+                ? "border-b-emerald-500 bg-emerald-50/80 dark:bg-emerald-500/10"
+                : "border-b-transparent hover:bg-surface/40"
             }`}
           >
             <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -1116,8 +1187,8 @@ export default function LiveShopifyAnalytics({
             onClick={() => setMetric("injoignables")}
             className={`flex flex-col justify-between border-b-2 border-l border-t border-surface-border p-4 text-left transition-all lg:border-t-0 cursor-pointer ${
               metric === "injoignables"
-                ? "border-b-brand bg-brand-light/20"
-                : "border-b-transparent hover:bg-surface/30"
+                ? "border-b-rose-500 bg-rose-50/80 dark:bg-rose-500/10"
+                : "border-b-transparent hover:bg-surface/40"
             }`}
           >
             <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">

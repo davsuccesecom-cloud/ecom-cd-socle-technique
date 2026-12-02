@@ -129,7 +129,13 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
       : null;
   const brandTitle = whiteLabel?.brandName;
   const [page, setPage] = useState<string>("overview");
+  const [ordersInitialFilter, setOrdersInitialFilter] = useState<string | null>(null);
   const [aiInitialPrompt, setAiInitialPrompt] = useState<string | null>(null);
+
+  const navigateToOrdersWithFilter = (filter?: string) => {
+    setOrdersInitialFilter(filter ?? null);
+    setPage("orders");
+  };
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const { teams, loading: teamsLoading } = useTeams(workspaceId);
   const [teamId, setTeamId] = useState<string | null>(null);
@@ -377,9 +383,49 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
   }, [periodTotals, stats, orders.length]);
 
   const totalPendingOrders = useMemo(
-    () => allOrders.filter((o) => o.statutCloseuse === "nouveau").length,
+    () =>
+      allOrders.filter(
+        (o) =>
+          (!o.statutCloseuse || o.statutCloseuse === "nouveau") &&
+          o.statutLivreur !== "livre" &&
+          o.statutLivreur !== "injoignable"
+      ).length,
     [allOrders]
   );
+
+  // Commandes actives non clôturées (tous jours confondus : aujourd'hui, hier, semaine...)
+  const activeBacklog = useMemo(() => {
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
+    let enCoursTotal = 0;
+    let enCoursOlder = 0;
+    let programmeTotal = 0;
+    let programmeOlder = 0;
+
+    for (const o of allOrders) {
+      const isFinal =
+        o.statutLivreur === "livre" ||
+        o.statutLivreur === "injoignable" ||
+        o.statutCloseuse === "livre" ||
+        o.statutCloseuse === "rejete" ||
+        o.statutCloseuse === "injoignable" ||
+        o.statutCloseuse === "indisponible";
+      if (isFinal) continue;
+
+      const ts = getReceivedTs(o);
+      const isOlder = ts > 0 && ts < startOfToday;
+
+      if (o.statutCloseuse === "en_cours" || o.statutLivreur === "recu" || o.statutLivreur === "en_route") {
+        enCoursTotal += 1;
+        if (isOlder) enCoursOlder += 1;
+      } else if (o.statutCloseuse === "programme") {
+        programmeTotal += 1;
+        if (isOlder) programmeOlder += 1;
+      }
+    }
+
+    return { enCoursTotal, enCoursOlder, programmeTotal, programmeOlder };
+  }, [allOrders]);
 
   const loading = teamsLoading || ordersLoading;
   const showPeriodFilter = page === "overview" || page === "remuneration" || page === "caisse" || page === "comptabilite";
@@ -608,6 +654,8 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
               orders={allOrders}
               closeuses={closeuses}
               livreurs={livreurs}
+              initialFilter={ordersInitialFilter}
+              onConsumeInitialFilter={() => setOrdersInitialFilter(null)}
             />
           ) : page === "teams" ? (
             <EquipesSheets workspaceId={workspaceId} teams={teams} />
@@ -642,7 +690,7 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
                 displayTotals={displayTotals}
                 tauxConfirmation={stats.tauxConfirmation}
                 tauxLivraisonReelle={stats.tauxLivraisonReelle}
-                onNavigateToOrders={() => setPage("orders")}
+                onNavigateToOrders={(filter) => navigateToOrdersWithFilter(filter)}
                 onNavigateToAi={(prompt) => {
                   if (prompt) setAiInitialPrompt(prompt);
                   setPage("ai_assistant");
@@ -677,23 +725,31 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
                   subtitle="Refus client & annulations"
                   icon={<Ban className="h-4 w-4" />}
                   accent="orange"
-                  onClick={() => setPage("orders")}
+                  onClick={() => navigateToOrdersWithFilter("rejete")}
                 />
                 <StatCard
                   label="En Cours de Livraison"
-                  value={String(stats.statusCounts.en_cours || 0)}
-                  subtitle="Colis sortis sur le terrain"
+                  value={String(activeBacklog.enCoursTotal)}
+                  subtitle={
+                    activeBacklog.enCoursOlder > 0
+                      ? `Dont ${activeBacklog.enCoursOlder} des jours préc. à classer`
+                      : "Colis sortis sur le terrain"
+                  }
                   icon={<Truck className="h-4 w-4" />}
                   accent="blue"
-                  onClick={() => setPage("orders")}
+                  onClick={() => navigateToOrdersWithFilter("a_livrer")}
                 />
                 <StatCard
                   label="Programmées & Relances"
-                  value={String(stats.statusCounts.programme || 0)}
-                  subtitle="Rendez-vous calés avec créneau"
+                  value={String(activeBacklog.programmeTotal)}
+                  subtitle={
+                    activeBacklog.programmeOlder > 0
+                      ? `Dont ${activeBacklog.programmeOlder} des jours préc. à traiter`
+                      : "Rendez-vous calés avec créneau"
+                  }
                   icon={<CalendarClock className="h-4 w-4" />}
                   accent="purple"
-                  onClick={() => setPage("orders")}
+                  onClick={() => navigateToOrdersWithFilter("programme")}
                 />
                 <StatCard
                   label="Panier Moyen Encaissé"

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { doc, updateDoc, deleteDoc } from "firebase/firestore";
 import {
   getDb,
@@ -41,6 +41,55 @@ interface CommandesProps {
   orders: Order[];
   closeuses: AppUser[];
   livreurs: AppUser[];
+  initialFilter?: string | null;
+  onConsumeInitialFilter?: () => void;
+}
+
+type OrderFilter = CloseuseStatus | "tous" | "a_traiter" | "a_livrer";
+
+function getSafeReceivedTs(o: Order): number {
+  const r: any = o.timestamps?.received ?? (o as any).received ?? (o as any).createdAt;
+  if (typeof r === "number") return r;
+  if (r && typeof r.toMillis === "function") return r.toMillis();
+  if (r && typeof r.seconds === "number") return r.seconds * 1000;
+  if (typeof r === "string") {
+    const p = Date.parse(r);
+    if (!Number.isNaN(p)) return p;
+  }
+  return 0;
+}
+
+function isOrderPendingDelivery(o: Order): boolean {
+  const isFinal =
+    o.statutLivreur === "livre" ||
+    o.statutLivreur === "injoignable" ||
+    o.statutCloseuse === "livre" ||
+    o.statutCloseuse === "rejete" ||
+    o.statutCloseuse === "injoignable" ||
+    o.statutCloseuse === "indisponible";
+  if (isFinal) return false;
+  return (
+    o.statutCloseuse === "en_cours" ||
+    o.statutCloseuse === "programme" ||
+    o.statutLivreur === "recu" ||
+    o.statutLivreur === "en_route"
+  );
+}
+
+function isOrderUntreated(o: Order): boolean {
+  const isUnconfirmed =
+    (!o.statutCloseuse || o.statutCloseuse === "nouveau") &&
+    o.statutLivreur !== "livre" &&
+    o.statutLivreur !== "injoignable";
+  return isUnconfirmed || isOrderPendingDelivery(o);
+}
+
+function getOlderUntreatedLabel(o: Order, startOfTodayMs: number): string | null {
+  if (!isOrderUntreated(o)) return null;
+  const ts = getSafeReceivedTs(o);
+  if (!ts || ts >= startOfTodayMs) return null;
+  const daysAgo = Math.max(1, Math.ceil((startOfTodayMs - ts) / 86400000));
+  return daysAgo === 1 ? "Hier · À traiter" : `Il y a ${daysAgo}j · À traiter`;
 }
 
 const PAGE_SIZE = 12;
@@ -105,24 +154,63 @@ export function getEffectiveTrafficSource(order: Order): "meta_ads" | "tiktok_ad
   return "organique";
 }
 
-export default function Commandes({ workspaceId, team, orders, closeuses, livreurs }: CommandesProps) {
+export default function Commandes({
+  workspaceId,
+  team,
+  orders,
+  closeuses,
+  livreurs,
+  initialFilter,
+  onConsumeInitialFilter,
+}: CommandesProps) {
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<CloseuseStatus | "tous">("tous");
+  const [statusFilter, setStatusFilter] = useState<OrderFilter>("tous");
   const [closeuseFilter, setCloseuseFilter] = useState<string>("toutes");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Order | null>(null);
   const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
 
+  useEffect(() => {
+    if (!initialFilter) return;
+    if (initialFilter === "a_confirmer") {
+      setStatusFilter("nouveau");
+    } else if (initialFilter === "a_livrer" || initialFilter === "a_traiter" || initialFilter === "tous") {
+      setStatusFilter(initialFilter);
+    } else if (initialFilter in CLOSEUSE_LABELS) {
+      setStatusFilter(initialFilter as CloseuseStatus);
+    }
+    setPage(1);
+    onConsumeInitialFilter?.();
+  }, [initialFilter, onConsumeInitialFilter]);
+
   const currency = team?.currency || team?.metaCapiConfig?.currency || "FCFA";
 
+  const startOfTodayMs = useMemo(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
+  }, []);
+
   const statusCounts = useMemo(() => {
-    const map: Record<string, number> = { tous: orders.length };
+    const map: Record<string, number> = { tous: orders.length, a_traiter: 0, a_livrer: 0 };
     for (const key of Object.keys(CLOSEUSE_LABELS)) map[key] = 0;
     for (const o of orders) {
-      map[o.statutCloseuse] = (map[o.statutCloseuse] || 0) + 1;
+      const key = o.statutCloseuse || "nouveau";
+      map[key] = (map[key] || 0) + 1;
+      if (isOrderUntreated(o)) map.a_traiter += 1;
+      if (isOrderPendingDelivery(o)) map.a_livrer += 1;
     }
     return map;
   }, [orders]);
+
+  const olderUntreatedCount = useMemo(
+    () =>
+      orders.filter((o) => {
+        if (!isOrderUntreated(o)) return false;
+        const ts = getSafeReceivedTs(o);
+        return ts > 0 && ts < startOfTodayMs;
+      }).length,
+    [orders, startOfTodayMs]
+  );
 
   // Comptage des commandes par numéro pour identifier les doublons et l'isolation Meta ("Accès libre site")
   const phoneStatsMap = useMemo(() => {
@@ -167,7 +255,12 @@ export default function Commandes({ workspaceId, team, orders, closeuses, livreu
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     return orders
-      .filter((o) => (statusFilter === "tous" ? true : o.statutCloseuse === statusFilter))
+      .filter((o) => {
+        if (statusFilter === "tous") return true;
+        if (statusFilter === "a_traiter") return isOrderUntreated(o);
+        if (statusFilter === "a_livrer") return isOrderPendingDelivery(o);
+        return (o.statutCloseuse || "nouveau") === statusFilter;
+      })
       .filter((o) => (closeuseFilter === "toutes" ? true : o.closeuseId === closeuseFilter))
       .filter((o) =>
         term === ""
@@ -177,7 +270,13 @@ export default function Commandes({ workspaceId, team, orders, closeuses, livreu
             (o.product || "").toLowerCase().includes(term) ||
             String(o.shopifyData?.orderNumber || "").includes(term)
       )
-      .sort((a, b) => b.timestamps.received - a.timestamps.received);
+      .sort((a, b) => {
+        // Sur l'onglet "À traiter", placer les plus anciennes en haut pour les traiter et classer en priorité
+        if (statusFilter === "a_traiter") {
+          return getSafeReceivedTs(a) - getSafeReceivedTs(b);
+        }
+        return getSafeReceivedTs(b) - getSafeReceivedTs(a);
+      });
   }, [orders, search, statusFilter, closeuseFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -303,6 +402,37 @@ export default function Commandes({ workspaceId, team, orders, closeuses, livreu
 
   return (
     <div className="space-y-4">
+      {/* Alerte dédiée aux anciennes commandes non traitées (hier, semaine...) — masquée si 0 */}
+      {olderUntreatedCount > 0 && (
+        <div className="wt-glow-amber flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300/85 dark:border-amber-500/35 px-4 py-3 transition-all">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-400/50 bg-amber-500/20 text-amber-700 dark:text-amber-300">
+              <AlertTriangle className="h-4.5 w-4.5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                {olderUntreatedCount} ancienne{olderUntreatedCount > 1 ? "s" : ""} commande{olderUntreatedCount > 1 ? "s" : ""} (jours précédents) toujours non traitée{olderUntreatedCount > 1 ? "s" : ""}
+              </p>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                Ces commandes d&apos;hier ou de la semaine restent visibles quel que soit le jour : traitez-les et classez-les pour garder votre registre propre.
+              </p>
+            </div>
+          </div>
+          {statusFilter !== "a_traiter" && (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter("a_traiter");
+                setPage(1);
+              }}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 active:bg-amber-600 px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow-sm transition-colors cursor-pointer shrink-0"
+            >
+              <span>Afficher et classer ({statusCounts.a_traiter || olderUntreatedCount})</span>
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Status Tabs Bar (Shopify-style quick filters) */}
       <div className="flex items-center gap-1.5 overflow-x-auto rounded-xl border border-surface-border bg-surface-raised p-1.5">
         <button
@@ -326,6 +456,54 @@ export default function Commandes({ workspaceId, team, orders, closeuses, livreu
             {statusCounts.tous || 0}
           </span>
         </button>
+
+        {(statusCounts.a_traiter > 0 || statusFilter === "a_traiter") && (
+          <button
+            type="button"
+            onClick={() => {
+              setStatusFilter("a_traiter");
+              setPage(1);
+            }}
+            className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              statusFilter === "a_traiter"
+                ? "bg-amber-500 text-slate-950 shadow-sm"
+                : "text-amber-700 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20"
+            }`}
+          >
+            <span>À traiter</span>
+            <span
+              className={`rounded-full px-1.5 py-0.2 text-[10px] tabular-nums font-bold ${
+                statusFilter === "a_traiter" ? "bg-slate-950/15 text-slate-950" : "bg-amber-500/20 text-amber-800 dark:text-amber-300"
+              }`}
+            >
+              {statusCounts.a_traiter || 0}
+            </span>
+          </button>
+        )}
+
+        {(statusCounts.a_livrer > 0 || statusFilter === "a_livrer") && (
+          <button
+            type="button"
+            onClick={() => {
+              setStatusFilter("a_livrer");
+              setPage(1);
+            }}
+            className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              statusFilter === "a_livrer"
+                ? "bg-sky-500 text-slate-950 shadow-sm"
+                : "text-sky-700 dark:text-sky-300 bg-sky-500/10 hover:bg-sky-500/20"
+            }`}
+          >
+            <span>À livrer</span>
+            <span
+              className={`rounded-full px-1.5 py-0.2 text-[10px] tabular-nums font-bold ${
+                statusFilter === "a_livrer" ? "bg-slate-950/15 text-slate-950" : "bg-sky-500/20 text-sky-800 dark:text-sky-300"
+              }`}
+            >
+              {statusCounts.a_livrer || 0}
+            </span>
+          </button>
+        )}
 
         {(Object.keys(CLOSEUSE_LABELS) as CloseuseStatus[]).map((s) => {
           const active = statusFilter === s;
@@ -429,6 +607,7 @@ export default function Commandes({ workspaceId, team, orders, closeuses, livreu
           <div className="divide-y divide-surface-border md:hidden">
             {pageItems.map((order) => {
               const phoneClean = cleanAfricanPhone(order.clientPhoneFormatted || order.clientPhoneRaw || "", team?.defaultCountry || "TG") || order.clientPhoneFormatted;
+              const olderLabel = getOlderUntreatedLabel(order, startOfTodayMs);
 
               return (
                 <div
@@ -451,11 +630,18 @@ export default function Commandes({ workspaceId, team, orders, closeuses, livreu
                         <span className="font-semibold text-slate-100 text-sm truncate block">
                           {order.clientName}
                         </span>
-                        {order.shopifyData?.orderNumber && (
-                          <span className="rounded bg-brand/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand">
-                            #{cleanOrderNumber(order.shopifyData.orderNumber)}
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {order.shopifyData?.orderNumber && (
+                            <span className="rounded bg-brand/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand">
+                              #{cleanOrderNumber(order.shopifyData.orderNumber)}
+                            </span>
+                          )}
+                          {olderLabel && (
+                            <span className="rounded-md border border-amber-300 dark:border-amber-500/35 bg-amber-100 dark:bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                              {olderLabel}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
                     <span className={`inline-flex shrink-0 items-center rounded-md px-2 py-0.5 text-[11px] font-medium ${CLOSEUSE_COLORS[order.statutCloseuse]}`}>
@@ -686,7 +872,14 @@ export default function Commandes({ workspaceId, team, orders, closeuses, livreu
                         </div>
                       </td>
                       <td className="px-4 py-3 text-xs tabular-nums text-slate-500">
-                        {formatDate(order.timestamps.received)}
+                        <div className="flex flex-col items-start gap-1">
+                          <span>{formatDate(getSafeReceivedTs(order) || order.timestamps.received)}</span>
+                          {getOlderUntreatedLabel(order, startOfTodayMs) && (
+                            <span className="inline-flex items-center rounded-md border border-amber-300 dark:border-amber-500/35 bg-amber-100 dark:bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                              {getOlderUntreatedLabel(order, startOfTodayMs)}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1.5">
