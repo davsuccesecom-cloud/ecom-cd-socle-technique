@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.sendCustomAccessEmail = exports.deletePasskeyCredential = exports.listUserPasskeys = exports.savePasskeyCredential = exports.createPasskeyChallenge = exports.scheduledMarketplaceCartRecovery = exports.sendMarketplacePushCampaign = exports.saveProductStock = exports.testAdminPushNotification = exports.testSheetConnection = exports.renewMetaCapiToken = exports.scheduledMetaTokenRenewal = exports.completeMetaOAuthBridgeSession = exports.createMetaOAuthBridgeSession = exports.disconnectMetaCapi = exports.connectMetaManual = exports.migrateMetaSecrets = exports.connectMetaSystemUser = exports.getMetaAccountsAndPixels = exports.testMetaCapiConnection = exports.scheduledSheetsSync = exports.scheduledDigest = exports.scheduledReminders = exports.cancelRemunerationPayment = exports.markRemunerationPaid = exports.onOrderUpdated = exports.onOrderCreated = exports.receiveSheetOrder = exports.updateEmployeeAllocatedTeams = exports.updateEmployeeLanguages = exports.deleteEmployee = exports.listAccessLinks = exports.validateAccessSession = exports.setAccessLinkStatus = exports.regenerateAccessPassword = exports.createAccessUser = exports.authenticateAdmin = exports.authenticateAccess = exports.aiProviders = exports.aiChatProxy = exports.azifyGateway = exports.syncOrderUpdateToAzify = exports.getStorefrontTrackerScript = exports.shopifyWebhook = exports.trackSession = void 0;
+exports.sendCustomAccessEmail = exports.deletePasskeyCredential = exports.listUserPasskeys = exports.savePasskeyCredential = exports.createPasskeyChallenge = exports.scheduledMarketplaceCartRecovery = exports.sendMarketplacePushCampaign = exports.saveProductStock = exports.testAdminPushNotification = exports.testSheetConnection = exports.renewMetaCapiToken = exports.scheduledMetaTokenRenewal = exports.completeMetaOAuthBridgeSession = exports.createMetaOAuthBridgeSession = exports.disconnectMetaCapi = exports.connectMetaManual = exports.migrateMetaSecrets = exports.deleteLegacyAdminAccounts = exports.connectMetaSystemUser = exports.getMetaAccountsAndPixels = exports.testMetaCapiConnection = exports.scheduledSheetsSync = exports.scheduledDigest = exports.scheduledReminders = exports.cancelRemunerationPayment = exports.markRemunerationPaid = exports.onOrderUpdated = exports.onOrderCreated = exports.receiveSheetOrder = exports.updateEmployeeAllocatedTeams = exports.updateEmployeeLanguages = exports.deleteEmployee = exports.listAccessLinks = exports.validateAccessSession = exports.setAccessLinkStatus = exports.regenerateAccessPassword = exports.createAccessUser = exports.authenticateAdmin = exports.authenticateAccess = exports.aiProviders = exports.aiChatProxy = exports.azifyGateway = exports.syncOrderUpdateToAzify = exports.getStorefrontTrackerScript = exports.shopifyWebhook = exports.trackSession = void 0;
 const shopifyTracking_1 = require("./shopifyTracking");
 const emailService_1 = require("./emailService");
 const crypto = __importStar(require("crypto"));
@@ -2363,6 +2363,45 @@ exports.connectMetaSystemUser = (0, https_1.onCall)(async (request) => {
     catch (err) {
         throw new https_1.HttpsError("internal", err?.message || "Erreur lors de la configuration Meta.");
     }
+});
+/**
+ * Suppression one-shot des anciens comptes admin (hors compte de test).
+ * Supprime le mapping adminsByEmail et le compte Firebase Auth ; le workspace
+ * historique reste intact mais n'est plus rattaché à l'email. Une nouvelle
+ * connexion recréera donc un workspace tout neuf.
+ */
+exports.deleteLegacyAdminAccounts = (0, https_1.onCall)(async (request) => {
+    requireAdmin(request);
+    const emails = ["mickedavio@gmail.com", "davidmike44326@gmail.com"];
+    const results = [];
+    for (const email of emails) {
+        let mappingDeleted = false;
+        let authDeleted = false;
+        let error;
+        try {
+            const mappingRef = db.collection("adminsByEmail").doc(email);
+            const mappingSnap = await mappingRef.get();
+            if (mappingSnap.exists) {
+                await mappingRef.delete();
+                mappingDeleted = true;
+            }
+        }
+        catch (err) {
+            error = err?.message || "Erreur suppression mapping";
+        }
+        try {
+            const authUser = await admin.auth().getUserByEmail(email);
+            await admin.auth().deleteUser(authUser.uid);
+            authDeleted = true;
+        }
+        catch (err) {
+            if (err?.code !== "auth/user-not-found") {
+                error = `${error ? error + " · " : ""}${err?.message || "Erreur suppression Auth"}`;
+            }
+        }
+        results.push({ email, mappingDeleted, authDeleted, error });
+    }
+    return { results };
 });
 /**
  * Migration de sécurité : déplace les anciens jetons Meta stockés dans le

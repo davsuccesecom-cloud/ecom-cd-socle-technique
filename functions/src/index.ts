@@ -2889,6 +2889,46 @@ export const connectMetaSystemUser = onCall(async (request) => {
 });
 
 /**
+ * Suppression one-shot des anciens comptes admin (hors compte de test).
+ * Supprime le mapping adminsByEmail et le compte Firebase Auth ; le workspace
+ * historique reste intact mais n'est plus rattaché à l'email. Une nouvelle
+ * connexion recréera donc un workspace tout neuf.
+ */
+export const deleteLegacyAdminAccounts = onCall(async (request) => {
+  requireAdmin(request);
+  const emails = ["mickedavio@gmail.com", "davidmike44326@gmail.com"];
+  const results: Array<{ email: string; mappingDeleted: boolean; authDeleted: boolean; error?: string }> = [];
+
+  for (const email of emails) {
+    let mappingDeleted = false;
+    let authDeleted = false;
+    let error: string | undefined;
+    try {
+      const mappingRef = db.collection("adminsByEmail").doc(email);
+      const mappingSnap = await mappingRef.get();
+      if (mappingSnap.exists) {
+        await mappingRef.delete();
+        mappingDeleted = true;
+      }
+    } catch (err: any) {
+      error = err?.message || "Erreur suppression mapping";
+    }
+    try {
+      const authUser = await admin.auth().getUserByEmail(email);
+      await admin.auth().deleteUser(authUser.uid);
+      authDeleted = true;
+    } catch (err: any) {
+      if (err?.code !== "auth/user-not-found") {
+        error = `${error ? error + " · " : ""}${err?.message || "Erreur suppression Auth"}`;
+      }
+    }
+    results.push({ email, mappingDeleted, authDeleted, error });
+  }
+
+  return { results };
+});
+
+/**
  * Migration de sécurité : déplace les anciens jetons Meta stockés dans le
  * document team (lisible par les employés) vers teams/{id}/secrets/metaCapi,
  * puis supprime le champ du document public. À lancer une fois après déploiement.
