@@ -14,7 +14,7 @@ export function chartsFor(report: BilanReport): ChartSvg[] {
 }
 
 /** Navigateur : SVG -> PNG net (x2) via canvas, avec timeout de sécurité (3s max) pour ne jamais bloquer le PDF. */
-export async function svgToPng(c: ChartSvg, scale = 2): Promise<ChartImage> {
+export async function svgToPng(c: ChartSvg, scale = 1.5): Promise<ChartImage> {
   const url = URL.createObjectURL(new Blob([c.svg], { type: 'image/svg+xml;charset=utf-8' }));
   try {
     const img = new Image();
