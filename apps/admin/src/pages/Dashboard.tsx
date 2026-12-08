@@ -494,7 +494,7 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
               <h1 className="text-lg font-bold leading-tight tracking-tight text-slate-900 dark:text-slate-100 md:text-xl">
                 {headerMeta.title}
               </h1>
-              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 line-clamp-1">
+              <p className="mt-0.5 hidden text-xs text-slate-500 dark:text-slate-400 line-clamp-1 md:block">
                 {headerMeta.subtitle}
               </p>
             </div>
@@ -522,7 +522,7 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
                 type="button"
                 onClick={() => setShowShortcutsModal(true)}
                 title="Raccourcis clavier (? ou ⌘/)"
-                className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl border border-surface-border bg-surface-raised px-2.5 text-xs text-slate-300 transition-colors hover:border-slate-500 hover:text-slate-100 cursor-pointer"
+                className="hidden md:inline-flex h-9 items-center gap-1.5 rounded-xl border border-surface-border bg-surface-raised px-2.5 text-xs text-slate-300 transition-colors hover:border-slate-500 hover:text-slate-100 cursor-pointer"
               >
                 <Keyboard className="h-3.5 w-3.5 text-slate-400" />
                 <span className="hidden xl:inline">Raccourcis</span>

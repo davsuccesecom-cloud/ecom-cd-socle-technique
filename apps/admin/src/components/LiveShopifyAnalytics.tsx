@@ -955,7 +955,7 @@ export default function LiveShopifyAnalytics({
   return (
     <div className="space-y-3.5">
       {/* 1. Bandeau de Sécurité Financière : Encaissé vs Circulation (Lueur UI Colorée) */}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+      <div className="hidden grid-cols-1 gap-2.5 md:grid md:grid-cols-2">
         <div className="wt-glow-emerald flex items-center justify-between rounded-xl border border-emerald-300/80 dark:border-emerald-500/30 px-3.5 py-2.5 transition-all hover:border-emerald-400 dark:hover:border-emerald-400/45">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-400/40 dark:border-emerald-500/35 bg-emerald-500/15 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 shrink-0 shadow-[0_0_14px_-2px_rgba(16,185,129,0.4)]">
