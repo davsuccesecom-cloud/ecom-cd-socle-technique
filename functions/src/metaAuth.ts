@@ -403,10 +403,10 @@ export async function setupMetaSystemUserAndPixel(params: SetupMetaParams) {
     connectedUserName: connectedUserName || "",
   };
 
+  // Deux écritures distinctes : Firestore refuse de mélanger un objet parent
+  // et un chemin enfant dans le même update.
+  await teamRef.set({ metaCapiConfig }, { merge: true });
   await teamRef.update({
-    metaCapiConfig,
-    // Nettoie aussi les anciennes configurations qui stockaient encore le jeton
-    // dans le document team lisible par tout le workspace.
     "metaCapiConfig.accessToken": admin.firestore.FieldValue.delete(),
   });
 

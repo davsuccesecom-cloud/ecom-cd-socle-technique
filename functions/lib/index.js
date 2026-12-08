@@ -2419,8 +2419,8 @@ exports.connectMetaManual = (0, https_1.onCall)(async (request) => {
         connectedUserName: "Jeton permanent / Manuel",
         pixelName: `Pixel ${pixelId.trim()}`,
     };
+    await teamRef.set({ metaCapiConfig: publicConfig }, { merge: true });
     await teamRef.update({
-        metaCapiConfig: publicConfig,
         "metaCapiConfig.accessToken": admin.firestore.FieldValue.delete(),
     });
     return { success: true, metaCapiConfig: publicConfig };

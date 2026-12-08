@@ -2960,8 +2960,8 @@ export const connectMetaManual = onCall(async (request) => {
     pixelName: `Pixel ${pixelId.trim()}`,
   };
 
+  await teamRef.set({ metaCapiConfig: publicConfig }, { merge: true });
   await teamRef.update({
-    metaCapiConfig: publicConfig,
     "metaCapiConfig.accessToken": admin.firestore.FieldValue.delete(),
   });
 
