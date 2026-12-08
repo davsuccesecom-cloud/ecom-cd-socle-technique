@@ -131,6 +131,17 @@ export function formatFirebaseError(err: unknown, fallbackMessage = "Une erreur 
     };
   }
 
+  if (/pas encore configuré|DEEPSEEK_API_KEY|service d'analyse.*configur/i.test(raw)) {
+    return {
+      title: "IA non configurée côté serveur",
+      message:
+        "La clé DEEPSEEK_API_KEY manque dans Firebase Functions. Ajoutez-la dans functions/.env puis redéployez les functions.",
+      code: "ai-not-configured",
+      recoverable: false,
+      actionLabel: "Compris",
+    };
+  }
+
   if (/variable d'environnement|api_key|groq|nvidia|gemini|openrouter|cloudflare|pollinations|http 40[13]|http 50\d/i.test(raw)) {
     return {
       title: "Service momentanément indisponible",
