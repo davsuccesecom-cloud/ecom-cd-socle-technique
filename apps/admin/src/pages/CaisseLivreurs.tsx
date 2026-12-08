@@ -304,7 +304,7 @@ export default function CaisseLivreurs({
             <h2 className="text-sm font-semibold text-slate-100">
               Caisse & Versements — {team.name}
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="hidden text-xs text-slate-500 sm:block">
               Suivi du cash terrain encaissé, des dépenses justifiées et des versements reçus.
             </p>
           </div>
