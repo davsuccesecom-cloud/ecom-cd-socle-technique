@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.sendCustomAccessEmail = exports.deletePasskeyCredential = exports.listUserPasskeys = exports.savePasskeyCredential = exports.createPasskeyChallenge = exports.scheduledMarketplaceCartRecovery = exports.sendMarketplacePushCampaign = exports.saveProductStock = exports.testAdminPushNotification = exports.testSheetConnection = exports.renewMetaCapiToken = exports.scheduledMetaTokenRenewal = exports.completeMetaOAuthBridgeSession = exports.createMetaOAuthBridgeSession = exports.disconnectMetaCapi = exports.connectMetaSystemUser = exports.getMetaAccountsAndPixels = exports.testMetaCapiConnection = exports.scheduledSheetsSync = exports.scheduledDigest = exports.scheduledReminders = exports.cancelRemunerationPayment = exports.markRemunerationPaid = exports.onOrderUpdated = exports.onOrderCreated = exports.receiveSheetOrder = exports.updateEmployeeAllocatedTeams = exports.updateEmployeeLanguages = exports.deleteEmployee = exports.listAccessLinks = exports.validateAccessSession = exports.setAccessLinkStatus = exports.regenerateAccessPassword = exports.createAccessUser = exports.authenticateAdmin = exports.authenticateAccess = exports.aiProviders = exports.aiChatProxy = exports.azifyGateway = exports.syncOrderUpdateToAzify = exports.getStorefrontTrackerScript = exports.shopifyWebhook = exports.trackSession = void 0;
+exports.sendCustomAccessEmail = exports.deletePasskeyCredential = exports.listUserPasskeys = exports.savePasskeyCredential = exports.createPasskeyChallenge = exports.scheduledMarketplaceCartRecovery = exports.sendMarketplacePushCampaign = exports.saveProductStock = exports.testAdminPushNotification = exports.testSheetConnection = exports.renewMetaCapiToken = exports.scheduledMetaTokenRenewal = exports.completeMetaOAuthBridgeSession = exports.createMetaOAuthBridgeSession = exports.disconnectMetaCapi = exports.connectMetaManual = exports.migrateMetaSecrets = exports.connectMetaSystemUser = exports.getMetaAccountsAndPixels = exports.testMetaCapiConnection = exports.scheduledSheetsSync = exports.scheduledDigest = exports.scheduledReminders = exports.cancelRemunerationPayment = exports.markRemunerationPaid = exports.onOrderUpdated = exports.onOrderCreated = exports.receiveSheetOrder = exports.updateEmployeeAllocatedTeams = exports.updateEmployeeLanguages = exports.deleteEmployee = exports.listAccessLinks = exports.validateAccessSession = exports.setAccessLinkStatus = exports.regenerateAccessPassword = exports.createAccessUser = exports.authenticateAdmin = exports.authenticateAccess = exports.aiProviders = exports.aiChatProxy = exports.azifyGateway = exports.syncOrderUpdateToAzify = exports.getStorefrontTrackerScript = exports.shopifyWebhook = exports.trackSession = void 0;
 const shopifyTracking_1 = require("./shopifyTracking");
 const emailService_1 = require("./emailService");
 const crypto = __importStar(require("crypto"));
@@ -1333,25 +1333,10 @@ exports.onOrderUpdated = (0, firestore_1.onDocumentUpdated)({ document: "workspa
         // Envoi de l'événement officiel Purchase à Meta Conversions API (CAPI) enrichi
         // Vérification d'attribution stricte : réservé à Meta Ads (fbc/fbclid vérifié),
         // exclu pour le trafic organique, TikTok Ads, Google Ads ou numéro doublon
-        let metaAccessToken = team?.metaCapiConfig?.accessToken;
-        if (!metaAccessToken && team?.metaCapiConfig?.enabled) {
-            try {
-                const secSnap = await db
-                    .collection("workspaces")
-                    .doc(workspaceId)
-                    .collection("teams")
-                    .doc(after.teamId)
-                    .collection("secrets")
-                    .doc("metaCapi")
-                    .get();
-                if (secSnap.exists) {
-                    metaAccessToken = secSnap.data()?.accessToken;
-                }
-            }
-            catch (secErr) {
-                console.warn("Échec lecture secret Meta CAPI (Purchase):", secErr);
-            }
-        }
+        // Lecture du jeton uniquement dans le secret serveur, jamais dans team.
+        const metaAccessToken = team?.metaCapiConfig?.enabled
+            ? await (0, metaAuth_1.getMetaAccessToken)(workspaceId, after.teamId)
+            : "";
         const isTestOrder = Boolean(after.testEventCode ||
             after.capiTestCode ||
             after.shopifyData?.testEventCode ||
@@ -1433,25 +1418,9 @@ exports.onOrderUpdated = (0, firestore_1.onDocumentUpdated)({ document: "workspa
         after.trafficSource === "meta_ads") {
         const teamSnap = await db.collection("workspaces").doc(workspaceId).collection("teams").doc(after.teamId).get();
         const team = teamSnap.data();
-        let metaAccessToken = team?.metaCapiConfig?.accessToken;
-        if (!metaAccessToken && team?.metaCapiConfig?.enabled) {
-            try {
-                const secSnap = await db
-                    .collection("workspaces")
-                    .doc(workspaceId)
-                    .collection("teams")
-                    .doc(after.teamId)
-                    .collection("secrets")
-                    .doc("metaCapi")
-                    .get();
-                if (secSnap.exists) {
-                    metaAccessToken = secSnap.data()?.accessToken;
-                }
-            }
-            catch (secErr) {
-                console.warn("Échec lecture secret Meta CAPI (Confirmed):", secErr);
-            }
-        }
+        const metaAccessToken = team?.metaCapiConfig?.enabled
+            ? await (0, metaAuth_1.getMetaAccessToken)(workspaceId, after.teamId)
+            : "";
         if (team?.metaCapiConfig?.enabled &&
             team.metaCapiConfig.pixelId &&
             metaAccessToken) {
@@ -2281,8 +2250,8 @@ exports.testMetaCapiConnection = (0, https_1.onCall)(async (request) => {
                 if (!effectivePixelId) {
                     effectivePixelId = (teamData?.metaCapiConfig?.pixelId || "").trim();
                 }
-                if (!effectiveToken && teamData?.metaCapiConfig?.accessToken) {
-                    effectiveToken = teamData.metaCapiConfig.accessToken.trim();
+                if (!effectiveToken) {
+                    effectiveToken = await (0, metaAuth_1.getMetaAccessToken)(workspaceId, teamId);
                 }
                 if (teamData?.defaultCountry) {
                     teamDefaultCountry = teamData.defaultCountry;
@@ -2316,10 +2285,6 @@ exports.testMetaCapiConnection = (0, https_1.onCall)(async (request) => {
                         continue;
                     const tData = tDoc.data();
                     if (tData?.metaCapiConfig?.pixelId === effectivePixelId) {
-                        if (tData?.metaCapiConfig?.accessToken) {
-                            effectiveToken = tData.metaCapiConfig.accessToken.trim();
-                            break;
-                        }
                         const oSec = await tDoc.ref.collection("secrets").doc("metaCapi").get();
                         if (oSec.exists && oSec.data()?.accessToken) {
                             effectiveToken = (oSec.data()?.accessToken || "").trim();
@@ -2398,6 +2363,67 @@ exports.connectMetaSystemUser = (0, https_1.onCall)(async (request) => {
     catch (err) {
         throw new https_1.HttpsError("internal", err?.message || "Erreur lors de la configuration Meta.");
     }
+});
+/**
+ * Migration de sécurité : déplace les anciens jetons Meta stockés dans le
+ * document team (lisible par les employés) vers teams/{id}/secrets/metaCapi,
+ * puis supprime le champ du document public. À lancer une fois après déploiement.
+ */
+exports.migrateMetaSecrets = (0, https_1.onCall)(async (request) => {
+    const workspaceId = requireAdmin(request);
+    const teamsSnap = await db
+        .collection("workspaces")
+        .doc(workspaceId)
+        .collection("teams")
+        .get();
+    let migrated = 0;
+    for (const teamDoc of teamsSnap.docs) {
+        const data = teamDoc.data();
+        const legacyToken = String(data?.metaCapiConfig?.accessToken || "").trim();
+        if (!legacyToken)
+            continue;
+        await teamDoc.ref
+            .collection("secrets")
+            .doc("metaCapi")
+            .set({ accessToken: legacyToken, updatedAt: Date.now() }, { merge: true });
+        await teamDoc.ref.update({
+            "metaCapiConfig.accessToken": admin.firestore.FieldValue.delete(),
+            "metaCapiConfig.hasAccessToken": true,
+        });
+        migrated++;
+    }
+    return { migrated, message: `${migrated} jeton(s) Meta déplacé(s) vers le coffre-fort serveur.` };
+});
+/**
+ * Connexion manuelle Meta CAPI : le jeton est écrit uniquement dans le secret
+ * serveur, jamais dans le document team lisible par les employés.
+ */
+exports.connectMetaManual = (0, https_1.onCall)(async (request) => {
+    const workspaceId = requireAdmin(request);
+    const { teamId, pixelId, accessToken, currency, testEventCode } = request.data;
+    if (!teamId || !pixelId?.trim() || !accessToken?.trim()) {
+        throw new https_1.HttpsError("invalid-argument", "teamId, pixelId et accessToken requis.");
+    }
+    const teamRef = db.collection("workspaces").doc(workspaceId).collection("teams").doc(teamId);
+    const teamSnap = await teamRef.get();
+    if (!teamSnap.exists)
+        throw new https_1.HttpsError("not-found", "Équipe introuvable.");
+    await teamRef.collection("secrets").doc("metaCapi").set({ accessToken: accessToken.trim(), updatedAt: Date.now() }, { merge: true });
+    const publicConfig = {
+        enabled: true,
+        pixelId: pixelId.trim(),
+        hasAccessToken: true,
+        currency: (currency || "XOF").toUpperCase(),
+        testEventCode: testEventCode?.trim() || undefined,
+        connectedAt: Date.now(),
+        connectedUserName: "Jeton permanent / Manuel",
+        pixelName: `Pixel ${pixelId.trim()}`,
+    };
+    await teamRef.update({
+        metaCapiConfig: publicConfig,
+        "metaCapiConfig.accessToken": admin.firestore.FieldValue.delete(),
+    });
+    return { success: true, metaCapiConfig: publicConfig };
 });
 exports.disconnectMetaCapi = (0, https_1.onCall)(async (request) => {
     const workspaceId = requireAdmin(request);

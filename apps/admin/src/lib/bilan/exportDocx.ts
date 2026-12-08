@@ -74,12 +74,13 @@ export function buildDocument(report: BilanReport, charts: ChartImage[]): Docume
   const cfg = report.sectionsConfig ?? {
     showKpis: true,
     showProductProfitability: true,
+    showProductAdAudit: true,
     showStockAlerts: true,
     showTreasurySplit: true,
     showEmployees: true,
     showCharts: true,
     showDailyTrends: true,
-    showAiAnalysis: true,
+    showAiAnalysis: false,
   };
 
   // Bandeau titre
@@ -197,30 +198,84 @@ export function buildDocument(report: BilanReport, charts: ChartImage[]): Docume
 
   // 3. Bilan Comptable & Marges par Produit
   if (cfg.showProductProfitability && report.products.length > 0) {
-    children.push(h2('3. Bilan Comptable & Marges par Produit'));
+    children.push(h2('3. Bilan Comptable & Marges Réelles par Produit'));
     const hasDetailedMetrics = report.products.some((p) => p.netMargin !== undefined || p.landedCost !== undefined);
     if (hasDetailedMetrics) {
       children.push(
         simpleTable(
-          ['Produit', 'Ventes', 'PV Moyen', 'Coût Rendu', 'CA Total', 'Marge Nette', 'Taux Marge'],
+          ['Produit', 'Reçues', 'Livrées', 'CA Livré', 'Coût Rendu', 'Pub Réelle', 'Net Réel'],
           report.products.map((p) => {
-            const marginStr = p.netMargin !== undefined ? `${p.netMargin > 0 ? '+' : ''}${nf(p.netMargin)} ${report.currency}` : '–';
-            const rateStr = p.marginRate !== undefined ? `${p.marginRate} %` : p.revenue && p.netMargin ? `${Math.round((p.netMargin / p.revenue) * 100)} %` : '–';
+            const netFinal = p.netMarginAfterAds ?? ((p.netMargin ?? 0) - (p.adSpend ?? 0));
+            const marginStr = `${netFinal > 0 ? '+' : ''}${nf(netFinal)} ${report.currency}`;
             return [
               p.name,
+              p.totalOrders !== undefined ? nf(p.totalOrders) : nf(p.sales),
               nf(p.sales),
-              p.sellingPriceAvg ? `${nf(p.sellingPriceAvg)} ${report.currency}` : '–',
+              p.revenue ? `${nf(p.revenue)} ${report.currency}` : `0 ${report.currency}`,
               p.landedCost ? `${nf(p.landedCost)} ${report.currency}` : '–',
-              p.revenue ? `${nf(p.revenue)} ${report.currency}` : '–',
+              p.adSpend ? `${nf(p.adSpend)} ${report.currency}` : `0 ${report.currency}`,
               marginStr,
-              rateStr,
             ];
           }),
-          [2800, 950, 1200, 1200, 1300, 1300, 996]
+          [2600, 950, 950, 1300, 1200, 1246, 1500]
         )
       );
     } else {
-      children.push(simpleTable(['Produit', 'Ventes'], report.products.map((p) => [p.name, nf(p.sales)]), [7746, 2000]));
+      children.push(simpleTable(['Produit', 'Livrées (Nb)'], report.products.map((p) => [p.name, nf(p.sales)]), [7746, 2000]));
+    }
+  }
+
+  // 4. Audit Produits, Pubs Non Rentables, 0 Commande & Cap Stratégique
+  if (cfg.showProductAdAudit && report.productInsights) {
+    const pi = report.productInsights;
+    if (pi.highDemand.length || pi.winners.length || pi.unprofitableAds.length || pi.zeroOrderProducts.length || pi.visionNotes.length) {
+      children.push(h2('4. Audit Produits, Pubs Non Rentables & Vision'));
+      if (pi.highDemand.length) {
+        children.push(new Paragraph({ spacing: { before: 120, after: 80 }, children: [new TextRun({ text: 'Produits à forte affluence de commandes', bold: true, size: 20, font: FONT })] }));
+        children.push(
+          simpleTable(
+            ['Produit', 'Cmd Reçues', 'Produits Livrés', 'Taux Livr.', 'CA Généré'],
+            pi.highDemand.map((i) => [i.name, nf(i.totalOrders), `${nf(i.deliveredUnits)} pcs`, `${i.deliveryRate} %`, `${nf(i.revenue)} ${report.currency}`]),
+            [3346, 1300, 1500, 1300, 2300]
+          )
+        );
+      }
+      if (pi.unprofitableAds.length) {
+        children.push(new Paragraph({ spacing: { before: 120, after: 80 }, children: [new TextRun({ text: 'ALERTE : Pubs sur Produits Non Rentables (Chiffres Réels)', bold: true, size: 20, color: 'B91C1C', font: FONT })] }));
+        children.push(
+          simpleTable(
+            ['Produit en Perte', 'Cmd / Livr.', 'CA Réel', 'Dépense Pub', 'Net Réel', 'Diagnostic'],
+            pi.unprofitableAds.map((i) => [i.name, `${nf(i.totalOrders)}/${nf(i.deliveredUnits)}`, `${nf(i.revenue)} ${report.currency}`, `${nf(i.adSpend)} ${report.currency}`, `${i.netAfterAds > 0 ? '+' : ''}${nf(i.netAfterAds)} ${report.currency}`, i.reason]),
+            [2200, 1100, 1400, 1400, 1500, 2146]
+          )
+        );
+      }
+      if (pi.winners.length) {
+        children.push(new Paragraph({ spacing: { before: 120, after: 80 }, children: [new TextRun({ text: 'Produits Rentables qui ont marché', bold: true, size: 20, color: '065F46', font: FONT })] }));
+        children.push(
+          simpleTable(
+            ['Produit', 'Livrés', 'CA Réel', 'Pub', 'Net Réel'],
+            pi.winners.map((i) => [i.name, `${nf(i.deliveredUnits)} pcs`, `${nf(i.revenue)} ${report.currency}`, `${nf(i.adSpend)} ${report.currency}`, `+${nf(i.netAfterAds)} ${report.currency}`]),
+            [3146, 1200, 1800, 1600, 2000]
+          )
+        );
+      }
+      if (pi.zeroOrderProducts.length) {
+        children.push(new Paragraph({ spacing: { before: 120, after: 80 }, children: [new TextRun({ text: 'Produits avec 0 commande sur la période', bold: true, size: 20, color: 'B45309', font: FONT })] }));
+        children.push(
+          simpleTable(
+            ['Produit', 'Stock dormant', 'Pub dépensée'],
+            pi.zeroOrderProducts.map((z) => [z.name, `${nf(z.currentStock)} pcs`, `${nf(z.adSpend)} ${report.currency}`]),
+            [5246, 2000, 2500]
+          )
+        );
+      }
+      if (pi.visionNotes.length) {
+        children.push(new Paragraph({ spacing: { before: 120, after: 60 }, children: [new TextRun({ text: 'Cap Stratégique & Support à la Vision :', bold: true, size: 20, font: FONT })] }));
+        pi.visionNotes.forEach((n) => {
+          children.push(new Paragraph({ numbering: { reference: 'bul', level: 0 }, spacing: { after: 60 }, children: [new TextRun({ text: n, size: 19, font: FONT })] }));
+        });
+      }
     }
   }
 

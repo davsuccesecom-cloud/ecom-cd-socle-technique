@@ -5,6 +5,7 @@ import {
   collection,
   doc,
   addDoc,
+  getDocs,
   onSnapshot,
   setDoc,
 } from "firebase/firestore";
@@ -62,13 +63,18 @@ import {
 } from "lucide-react";
 import { type Period, periodLabel, periodRangeMs } from "../components/PeriodSelector";
 import ExportMenu from "../components/ExportMenu";
-import { makeKpis, type BilanReport, type BilanProduct } from "../lib/bilan/types";
+import { makeKpis, type BilanReport, type BilanProduct, type BilanProductInsights, type BilanUntrackedSummary } from "../lib/bilan/types";
 import {
   type AccountingLedgerEntry,
   type MetaCampaignSpend,
+  type UntrackedRevenueEntry,
   getAccountingLedger,
   saveAccountingLedgerEntry,
   deleteAccountingLedgerEntry,
+  deleteAccountingLedgerEntries,
+  getUntrackedRevenues,
+  saveUntrackedRevenueEntry,
+  deleteUntrackedRevenueEntry,
   generateClosureFromOrders,
 } from "../lib/accountingLedger";
 
@@ -96,8 +102,13 @@ export interface ProductFinancialStats {
   sellingPriceAvg: number;
   netMarginPerUnit: number;
   unitsDeliveredInPeriod: number;
+  ordersReceivedInPeriod: number;
+  rejectedOrdersInPeriod: number;
+  deliveryRatePercent: number;
   revenueInPeriod: number;
+  adSpendInPeriod: number;
   netProfitInPeriod: number;
+  netProfitAfterAds: number;
   currentStock: number;
   dailyVelocity: number;
   daysOfStockRemaining: number;
@@ -260,20 +271,32 @@ export default function ComptabiliteStock({
   // Modal : Nouvelle Clôture Comptable (avec attribution Meta Ads)
   const [showNewClosureModal, setShowNewClosureModal] = useState(false);
   const [closurePeriodName, setClosurePeriodName] = useState("");
-  const [closureAdSpendInput, setClosureAdSpendInput] = useState("150000");
+  const [closureAdSpendInput, setClosureAdSpendInput] = useState("0");
   const [closureCampaignName, setClosureCampaignName] = useState("");
   const [closureNotes, setClosureNotes] = useState("");
+  const [closureIncludeUntracked, setClosureIncludeUntracked] = useState(true);
   const [closureSubmitting, setClosureSubmitting] = useState(false);
+
+  // Recettes hors-suivi (non trackées)
+  const [untrackedEntries, setUntrackedEntries] = useState<UntrackedRevenueEntry[]>([]);
+  const [showUntrackedModal, setShowUntrackedModal] = useState(false);
+  const [showUntrackedListModal, setShowUntrackedListModal] = useState(false);
+  const [untrackedAmount, setUntrackedAmount] = useState("");
+  const [untrackedSource, setUntrackedSource] = useState("Vente directe WhatsApp");
+  const [untrackedProduct, setUntrackedProduct] = useState("");
+  const [untrackedNote, setUntrackedNote] = useState("");
+  const [untrackedSaving, setUntrackedSaving] = useState(false);
 
   // Stocks & Produits Firestore
   const [stocks, setStocks] = useState<ProductStock[]>([]);
   const [editingStock, setEditingStock] = useState<ProductFinancialStats | null>(null);
   const [formCogs, setFormCogs] = useState("");
   const [formTransitCost, setFormTransitCost] = useState("");
-  const [formTransitQty, setFormTransitQty] = useState("50");
-  const [formInitialStock, setFormInitialStock] = useState("50");
+  const [formTransitQty, setFormTransitQty] = useState("1");
+  const [formInitialStock, setFormInitialStock] = useState("0");
   const [formLowThreshold, setFormLowThreshold] = useState("5");
   const [formMetaCampaign, setFormMetaCampaign] = useState("");
+  const [formAdSpend, setFormAdSpend] = useState("0");
   const [formSaving, setFormSaving] = useState(false);
 
   // Recherche & filtres
@@ -289,22 +312,25 @@ export default function ComptabiliteStock({
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // 1. Chargement du Grand Livre des clôtures
+  // 1. Chargement du Grand Livre et des Recettes Hors-Suivi
   useEffect(() => {
     if (!workspaceId) return;
     let mounted = true;
-    getAccountingLedger(workspaceId).then((entries) => {
-      if (mounted) {
-        setLedgerEntries(entries);
-        setLoadingLedger(false);
+    Promise.all([getAccountingLedger(workspaceId), getUntrackedRevenues(workspaceId)]).then(
+      ([entries, untracked]) => {
+        if (mounted) {
+          setLedgerEntries(entries);
+          setUntrackedEntries(untracked);
+          setLoadingLedger(false);
+        }
       }
-    });
+    );
     return () => {
       mounted = false;
     };
   }, [workspaceId]);
 
-  // 2. Écoute temps réel des stocks Firestore
+  // 2. Écoute temps réel des stocks Firestore (en excluant clôtures et recettes hors-suivi)
   useEffect(() => {
     if (!workspaceId) return;
     const db = getDb();
@@ -315,7 +341,7 @@ export default function ComptabiliteStock({
         const list: ProductStock[] = [];
         snap.forEach((d) => {
           const data = d.data() as any;
-          if (!data.isLedgerEntry) {
+          if (!data.isLedgerEntry && !data.isUntrackedRevenue) {
             list.push({ id: d.id, ...data });
           }
         });
@@ -345,50 +371,113 @@ export default function ComptabiliteStock({
     return orders.filter((o) => o.teamId === activeTeam?.id);
   }, [orders, isGlobal, activeTeam]);
 
-  // 5. Consolidation exacte du catalogue produits et stocks
+  // 5. Consolidation exacte du catalogue produits et stocks (Zéro chiffre fictif inventé)
   const productsFinancialList = useMemo<ProductFinancialStats[]>(() => {
     const list: ProductFinancialStats[] = [];
     const processedKeys = new Set<string>();
 
-    const aggMap = new Map<string, { name: string; deliveredUnits: number; totalRev: number; count: number }>();
+    const aggMap = new Map<
+      string,
+      {
+        name: string;
+        ordersReceived: number;
+        rejectedOrders: number;
+        deliveredUnits: number;
+        totalRev: number;
+        detectedCampaign?: string;
+      }
+    >();
+
     filteredOrders.forEach((o) => {
-      const isDeliv = (o.statutCloseuse === "livre" || o.statutLivreur === "livre" || (o as any).status === "delivered");
-      if (!isDeliv) return;
       const k = (o.product || "Produit").toLowerCase().trim();
-      const cur = aggMap.get(k) || { name: o.product || "Produit", deliveredUnits: 0, totalRev: 0, count: 0 };
-      const q = Number(o.quantity) || 1;
-      cur.deliveredUnits += q;
-      cur.totalRev += Number(o.amount ?? (o as any).price) || 0;
-      cur.count += 1;
+      const cur = aggMap.get(k) || {
+        name: o.product || "Produit",
+        ordersReceived: 0,
+        rejectedOrders: 0,
+        deliveredUnits: 0,
+        totalRev: 0,
+      };
+      cur.ordersReceived += 1;
+
+      const camp =
+        o.shopifyData?.utm?.campaign ||
+        (o as any).utmCampaign ||
+        (o as any).campaignName ||
+        "";
+      if (camp && !cur.detectedCampaign) {
+        cur.detectedCampaign = String(camp).trim();
+      }
+
+      const isDeliv =
+        o.statutCloseuse === "livre" ||
+        o.statutLivreur === "livre" ||
+        (o as any).status === "delivered";
+      // Comparaisons legacy : certaines anciennes commandes portent encore
+      // "annule"/"rejete" côté livreur. On normalise en string pour ne pas
+      // casser le build tout en conservant la compatibilité des données.
+      const sc = String(o.statutCloseuse || "");
+      const sl = String(o.statutLivreur || "");
+      const isRej =
+        sc === "rejete" ||
+        sc === "annule" ||
+        sl === "rejete" ||
+        sl === "annule";
+
+      if (isDeliv) {
+        const q = Number(o.quantity) || 1;
+        cur.deliveredUnits += q;
+        cur.totalRev += Number(o.amount ?? (o as any).price) || 0;
+      } else if (isRej) {
+        cur.rejectedOrders += 1;
+      }
       aggMap.set(k, cur);
     });
+
+    const commCloseuse = activeTeam?.remunerationCloseusePerOrder ?? 0;
+    const commLivreur = activeTeam?.remunerationLivreurPerOrder ?? 0;
 
     aggMap.forEach((agg, key) => {
       processedKeys.add(key);
       const stockDoc = stocks.find(
-        (s) => s.id.toLowerCase().replace(/[^a-z0-9]/gi, "_") === key.replace(/[^a-z0-9]/gi, "_")
+        (s) =>
+          (s.productName || s.id).toLowerCase().trim() === key ||
+          s.id.toLowerCase().replace(/[^a-z0-9]/gi, "_") === key.replace(/[^a-z0-9]/gi, "_")
       );
 
-      const cogsUnitPrice = stockDoc?.cogsUnitPrice || 2500;
-      const transitTotalCost = (stockDoc as any)?.transitTotalCost || 120000;
-      const transitQuantity = (stockDoc as any)?.transitQuantity || 50;
-      const transitUnitCost = stockDoc?.transitUnitCost || Math.round(transitTotalCost / Math.max(1, transitQuantity));
+      const cogsUnitPrice = stockDoc?.cogsUnitPrice || 0;
+      const transitTotalCost = (stockDoc as any)?.transitTotalCost || 0;
+      const transitQuantity = (stockDoc as any)?.transitQuantity || 1;
+      const transitUnitCost =
+        stockDoc?.transitUnitCost || Math.round(transitTotalCost / Math.max(1, transitQuantity));
       const landedCost = cogsUnitPrice + transitUnitCost;
 
-      const commCloseuse = activeTeam?.remunerationCloseusePerOrder ?? 350;
-      const commLivreur = activeTeam?.remunerationLivreurPerOrder ?? 700;
-      const sellingPriceAvg = agg.deliveredUnits > 0 ? Math.round(agg.totalRev / agg.deliveredUnits) : 9500;
-      const netMarginPerUnit = sellingPriceAvg - landedCost - commCloseuse - commLivreur;
+      const sellingPriceAvg =
+        agg.deliveredUnits > 0
+          ? Math.round(agg.totalRev / agg.deliveredUnits)
+          : stockDoc?.sellingPriceAvg || 0;
+      const netMarginPerUnit = sellingPriceAvg > 0 ? sellingPriceAvg - landedCost - commCloseuse - commLivreur : 0;
+      const netProfitInPeriod =
+        agg.totalRev - agg.deliveredUnits * (landedCost + commCloseuse + commLivreur);
+      const adSpendInPeriod = Number((stockDoc as any)?.metaAdSpend) || 0;
+      const netProfitAfterAds = netProfitInPeriod - adSpendInPeriod;
+      const deliveryRatePercent =
+        agg.ordersReceived > 0 ? Math.round((agg.deliveredUnits / agg.ordersReceived) * 100) : 0;
 
-      const currentStock = stockDoc?.quantityOnHand ?? Math.max(0, 100 - agg.deliveredUnits);
+      const currentStock = stockDoc?.quantityOnHand ?? 0;
       const { dailyVelocity, daysOfStockRemaining, coverageLabel, coverageBadgeCls } =
         computeStockVelocityAndCoverage(currentStock, agg.deliveredUnits, numberOfDaysInPeriod);
+
+      const realCampaign =
+        (stockDoc as any)?.metaCampaignName ||
+        (stockDoc as any)?.metaCampaign ||
+        agg.detectedCampaign ||
+        undefined;
 
       list.push({
         id: stockDoc?.id || key.replace(/[^a-z0-9]/gi, "_"),
         productName: agg.name,
         imageUrl: stockDoc?.imageUrl,
-        isAzify: (stockDoc as any)?.isAzify ?? true,
+        isAzify: (stockDoc as any)?.isAzify ?? false,
         cogsUnitPrice,
         transitTotalCost,
         transitQuantity,
@@ -397,15 +486,20 @@ export default function ComptabiliteStock({
         sellingPriceAvg,
         netMarginPerUnit,
         unitsDeliveredInPeriod: agg.deliveredUnits,
+        ordersReceivedInPeriod: agg.ordersReceived,
+        rejectedOrdersInPeriod: agg.rejectedOrders,
+        deliveryRatePercent,
         revenueInPeriod: agg.totalRev,
-        netProfitInPeriod: agg.deliveredUnits * netMarginPerUnit,
+        adSpendInPeriod,
+        netProfitInPeriod,
+        netProfitAfterAds,
         currentStock,
         dailyVelocity,
         daysOfStockRemaining,
         coverageLabel,
         coverageBadgeCls,
-        lowStockThreshold: stockDoc?.lowStockThreshold || 10,
-        metaCampaignName: (stockDoc as any)?.metaCampaignName || `[${activeTeam?.defaultCountry || "ALL"}] Campagne ${agg.name.split(" ")[0]}`,
+        lowStockThreshold: stockDoc?.lowStockThreshold || 5,
+        metaCampaignName: realCampaign,
         stockDoc,
       });
     });
@@ -414,47 +508,54 @@ export default function ComptabiliteStock({
       const k = (s.productName || s.id).toLowerCase().trim();
       if (processedKeys.has(k)) return;
       processedKeys.add(k);
-      const cogsUnitPrice = s.cogsUnitPrice || 2500;
-      const transitUnitCost = s.transitUnitCost || 1200;
+      const cogsUnitPrice = s.cogsUnitPrice || 0;
+      const transitTotalCost = (s as any).transitTotalCost || 0;
+      const transitQuantity = (s as any).transitQuantity || 1;
+      const transitUnitCost = s.transitUnitCost || Math.round(transitTotalCost / Math.max(1, transitQuantity));
       const landedCost = cogsUnitPrice + transitUnitCost;
-      const sellingPriceAvg = 9500;
-      const netMarginPerUnit = sellingPriceAvg - landedCost - 1050;
+      const sellingPriceAvg = s.sellingPriceAvg || 0;
+      const netMarginPerUnit = sellingPriceAvg > 0 ? sellingPriceAvg - landedCost - commCloseuse - commLivreur : 0;
+      const adSpendInPeriod = Number((s as any).metaAdSpend) || 0;
 
       list.push({
         id: s.id,
         productName: s.productName || s.id,
         imageUrl: s.imageUrl,
-        isAzify: (s as any).isAzify ?? true,
+        isAzify: (s as any).isAzify ?? false,
         cogsUnitPrice,
-        transitTotalCost: (s as any).transitTotalCost || 120000,
-        transitQuantity: (s as any).transitQuantity || 50,
+        transitTotalCost,
+        transitQuantity,
         transitUnitCost,
         landedCost,
         sellingPriceAvg,
         netMarginPerUnit,
         unitsDeliveredInPeriod: 0,
+        ordersReceivedInPeriod: 0,
+        rejectedOrdersInPeriod: 0,
+        deliveryRatePercent: 0,
         revenueInPeriod: 0,
+        adSpendInPeriod,
         netProfitInPeriod: 0,
-        currentStock: s.quantityOnHand ?? 50,
+        netProfitAfterAds: -adSpendInPeriod,
+        currentStock: s.quantityOnHand ?? 0,
         dailyVelocity: 0,
         daysOfStockRemaining: 999,
-        coverageLabel: "Stock dormant (0 vte)",
+        coverageLabel: "0 commande",
         coverageBadgeCls: "border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400",
-        lowStockThreshold: s.lowStockThreshold || 10,
-        metaCampaignName: (s as any).metaCampaignName,
+        lowStockThreshold: s.lowStockThreshold || 5,
+        metaCampaignName: (s as any).metaCampaignName || (s as any).metaCampaign || undefined,
         stockDoc: s,
       });
     });
 
-    return list.sort((a, b) => b.revenueInPeriod - a.revenueInPeriod);
-  }, [filteredOrders, stocks, activeTeam, numberOfDaysInPeriod, isGlobal]);
+    return list.sort((a, b) => b.ordersReceivedInPeriod - a.ordersReceivedInPeriod || b.revenueInPeriod - a.revenueInPeriod);
+  }, [filteredOrders, stocks, activeTeam, numberOfDaysInPeriod]);
 
-  // 5.b Détection automatique des campagnes Meta Ads actives depuis les commandes, le catalogue et le Grand Livre
+  // 5.b Détection stricte des VRAIES campagnes (commandes UTM, Grand Livre, stocks — JAMAIS inventées)
   const detectedCampaigns = useMemo(() => {
     const map = new Map<string, { name: string; ordersCount: number; country?: string }>();
     const ordersList = allOrders && allOrders.length > 0 ? allOrders : orders;
 
-    // 1. Depuis les commandes (Shopify / UTM / Meta)
     ordersList.forEach((o) => {
       const camp = o.shopifyData?.utm?.campaign || (o as any).utmCampaign || (o as any).campaignName;
       if (camp && typeof camp === "string" && camp.trim().length > 1) {
@@ -465,7 +566,6 @@ export default function ComptabiliteStock({
       }
     });
 
-    // 2. Depuis les clôtures précédentes enregistrées dans le Grand Livre
     ledgerEntries.forEach((entry) => {
       entry.metaCampaigns?.forEach((mc) => {
         if (mc.name && mc.name.trim().length > 1) {
@@ -476,7 +576,6 @@ export default function ComptabiliteStock({
       });
     });
 
-    // 3. Depuis les stocks configurés
     stocks.forEach((s) => {
       const sCamp = (s as any).metaCampaignName || (s as any).metaCampaign;
       if (sCamp && typeof sCamp === "string" && sCamp.trim().length > 1) {
@@ -486,22 +585,8 @@ export default function ComptabiliteStock({
       }
     });
 
-    // 4. Suggestions intelligentes formatées par pays et produit
-    const cTag = activeTeam?.defaultCountry || "ALL";
-    productsFinancialList.forEach((p) => {
-      const { title } = parseProductTitle(p.productName);
-      const camp1 = `[${cTag}] ${title} — CBO Conversions`;
-      const camp2 = `[${cTag}] ${title} — Retargeting COD`;
-      if (!map.has(camp1)) {
-        map.set(camp1, { name: camp1, ordersCount: p.unitsDeliveredInPeriod, country: cTag });
-      }
-      if (!map.has(camp2)) {
-        map.set(camp2, { name: camp2, ordersCount: 0, country: cTag });
-      }
-    });
-
     return Array.from(map.values()).sort((a, b) => b.ordersCount - a.ordersCount);
-  }, [allOrders, orders, ledgerEntries, stocks, productsFinancialList, activeTeam]);
+  }, [allOrders, orders, ledgerEntries, stocks, activeTeam]);
 
   // 6. Filtrage des clôtures du Grand Livre
   const filteredLedgerEntries = useMemo(() => {
@@ -550,6 +635,22 @@ export default function ComptabiliteStock({
     const start = (currentPage - 1) * pageSize;
     return sortedLedgerEntries.slice(start, start + pageSize);
   }, [sortedLedgerEntries, currentPage, pageSize]);
+
+  // 6.b Filtrage des recettes hors-suivi
+  const filteredUntrackedEntries = useMemo(() => {
+    if (isGlobal || !activeTeam) return untrackedEntries;
+    return untrackedEntries.filter(
+      (u) =>
+        u.teamId === activeTeam.id ||
+        u.countryCode === activeTeam.defaultCountry ||
+        u.countryName.toLowerCase() === activeTeam.name.toLowerCase()
+    );
+  }, [untrackedEntries, isGlobal, activeTeam]);
+
+  const untrackedTotal = useMemo(
+    () => filteredUntrackedEntries.reduce((sum, u) => sum + (Number(u.amount) || 0), 0),
+    [filteredUntrackedEntries]
+  );
 
   // Cumuls financiers globaux
   const summaryTotals = useMemo(() => {
@@ -647,6 +748,7 @@ export default function ComptabiliteStock({
           lowStockThreshold: lowThresh,
           metaCampaignName: formMetaCampaign.trim() || null,
           metaCampaign: formMetaCampaign.trim() || null,
+          metaAdSpend: Math.max(0, Number(formAdSpend) || 0),
           updatedAt: Date.now(),
         },
         { merge: true }
@@ -663,6 +765,125 @@ export default function ComptabiliteStock({
     }
   };
 
+  // Synchronisation réelle des produits et campagnes depuis Azify
+  const handleSyncAzifyCatalog = async () => {
+    if (!workspaceId || azifySyncing) return;
+    setAzifySyncing(true);
+    try {
+      const db = getDb();
+      const connSnap = await getDocs(collection(db, "workspaces", workspaceId, "shopifyConnections"));
+      const azifyConns = connSnap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as any) }))
+        .filter((c) => c.sourcePlatform === "azify" || c.azifyStoreId || c.azifyStoreSlug);
+
+      if (azifyConns.length === 0) {
+        showToast("Aucune boutique Azify connectée trouvée dans Paramètres & Flux.");
+        return;
+      }
+
+      let syncedCount = 0;
+      const defaultAzifyOrigin = "https://azify.vercel.app";
+
+      for (const conn of azifyConns) {
+        const baseUrl = (conn.azifyApiBaseUrl || conn.azifyBaseUrl || defaultAzifyOrigin).replace(/\/$/, "");
+        const params = new URLSearchParams();
+        if (conn.shopDomain) params.set("shopDomain", conn.shopDomain);
+        if (conn.azifyStoreId) params.set("storeId", conn.azifyStoreId);
+        if (conn.verifyToken) params.set("token", conn.verifyToken);
+
+        try {
+          const resp = await fetch(`${baseUrl}/api/integrations/waritrack/catalog?${params.toString()}`, {
+            headers: conn.verifyToken ? { "x-waritrack-token": conn.verifyToken } : undefined,
+          });
+          if (!resp.ok) continue;
+          const json = await resp.json();
+          const items: any[] = Array.isArray(json.products) ? json.products : [];
+
+          for (const item of items) {
+            const safeId = `azify_${String(item.id || item.slug || item.title).replace(/[^a-z0-9_-]/gi, "_")}`;
+            const stockRef = doc(db, "workspaces", workspaceId, "stocks", safeId);
+            const payload: Record<string, unknown> = {
+              productName: item.title,
+              sellingPriceAvg: Number(item.price) || 0,
+              quantityOnHand: Number(item.stockCount) || 0,
+              lowStockThreshold: Number(item.lowStockThreshold) || 5,
+              imageUrl: item.imageUrl || null,
+              isAzify: true,
+              source: "Azify",
+              azifyProductId: item.id,
+              azifyStoreId: json.store?.id || conn.azifyStoreId || null,
+              azifySyncedAt: Date.now(),
+              updatedAt: Date.now(),
+            };
+            if (item.metaCampaignName) {
+              payload.metaCampaignName = item.metaCampaignName;
+              payload.metaCampaign = item.metaCampaignName;
+            }
+            await setDoc(stockRef, payload, { merge: true });
+            syncedCount += 1;
+          }
+        } catch (err) {
+          console.warn("Synchro Azify boutique échouée :", conn.shopDomain, err);
+        }
+      }
+
+      if (syncedCount > 0) {
+        showToast(`${syncedCount} produit(s) Azify & campagnes réelles synchronisé(s) !`);
+      } else {
+        showToast("Connexion Azify vérifiée, aucun nouveau produit à importer.");
+      }
+    } finally {
+      setAzifySyncing(false);
+    }
+  };
+
+  // Ajouter une recette non trackée (hors-suivi)
+  const handleSaveUntrackedRevenue = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amountNum = Number(untrackedAmount) || 0;
+    if (amountNum <= 0 || untrackedSaving) return;
+    setUntrackedSaving(true);
+    try {
+      const entry: UntrackedRevenueEntry = {
+        id: `hs_${Date.now()}`,
+        amount: amountNum,
+        currency,
+        countryCode: isGlobal ? "ALL" : activeTeam?.defaultCountry || "TG",
+        countryName: isGlobal ? "Toutes les équipes" : activeTeam?.name || "Marché",
+        teamId: activeTeam?.id,
+        sourceLabel: untrackedSource.trim() || "Vente directe hors-suivi",
+        productName: untrackedProduct.trim() || undefined,
+        note: untrackedNote.trim() || undefined,
+        dateTs: Date.now(),
+        createdAt: Date.now(),
+      };
+      await saveUntrackedRevenueEntry(workspaceId, entry);
+      setUntrackedEntries((prev) => [entry, ...prev]);
+      setShowUntrackedModal(false);
+      setUntrackedAmount("");
+      setUntrackedProduct("");
+      setUntrackedNote("");
+      showToast(`Recette hors-suivi (+${amountNum.toLocaleString("fr-FR")} ${currency}) enregistrée.`);
+    } finally {
+      setUntrackedSaving(false);
+    }
+  };
+
+  const handleDeleteUntracked = async (id: string) => {
+    setUntrackedEntries((prev) => prev.filter((u) => u.id !== id));
+    await deleteUntrackedRevenueEntry(workspaceId, id);
+    showToast("Recette hors-suivi supprimée.");
+  };
+
+  const handleDeleteSelectedLedger = async () => {
+    const ids = Array.from(selectedEntryIds);
+    if (ids.length === 0) return;
+    setLedgerEntries((prev) => prev.filter((e) => !selectedEntryIds.has(e.id)));
+    setSelectedEntryIds(new Set());
+    await deleteAccountingLedgerEntries(workspaceId, ids);
+    showToast(`${ids.length} clôture(s) supprimée(s) définitivement.`);
+  };
+
   // Créer une nouvelle clôture comptable certifiée
   const handleCreateClosure = async () => {
     setClosureSubmitting(true);
@@ -670,7 +891,7 @@ export default function ComptabiliteStock({
       const adSpend = Number(closureAdSpendInput) || 0;
       const periodTitle =
         closurePeriodName.trim() ||
-        `Clôture ${activeTeam?.name || "Afrique"} · ${new Date().toLocaleDateString("fr-FR")}`;
+        `Clôture ${activeTeam?.name || "Globale"} · ${new Date().toLocaleDateString("fr-FR")}`;
 
       const metaCampaigns: MetaCampaignSpend[] = closureCampaignName.trim()
         ? [
@@ -682,6 +903,8 @@ export default function ComptabiliteStock({
           ]
         : [];
 
+      const scopedUntracked = filteredUntrackedEntries.reduce((s, u) => s + u.amount, 0);
+
       const newEntry = generateClosureFromOrders({
         orders: filteredOrders,
         team: activeTeam,
@@ -690,6 +913,8 @@ export default function ComptabiliteStock({
         toTs: Date.now(),
         manualAdSpend: adSpend,
         metaCampaigns,
+        untrackedRevenue: closureIncludeUntracked ? scopedUntracked : 0,
+        untrackedRevenueCount: closureIncludeUntracked ? filteredUntrackedEntries.length : 0,
         aiNotes: closureNotes.trim() || undefined,
         certifiedBy: "manual_closure",
       });
@@ -775,6 +1000,186 @@ export default function ComptabiliteStock({
     showToast("Clôture consolidée enregistrée dans le Grand Livre !");
   };
 
+  const buildProductInsightsAndSummary = (totalRevenueRef: number): {
+    bilanProducts: BilanProduct[];
+    productInsights: BilanProductInsights;
+    untrackedSummary?: BilanUntrackedSummary;
+  } => {
+    const commPerUnit = (activeTeam?.remunerationCloseusePerOrder ?? 0) + (activeTeam?.remunerationLivreurPerOrder ?? 0);
+
+    const bilanProducts: BilanProduct[] = productsFinancialList.map((p) => {
+      const adSpend = p.adSpendInPeriod || 0;
+      const netAfterAds = p.netProfitInPeriod - adSpend;
+      const roas = adSpend > 0 ? Number((p.revenueInPeriod / adSpend).toFixed(2)) : 0;
+      const perfStatus =
+        p.ordersReceivedInPeriod === 0
+          ? ("no_orders" as const)
+          : netAfterAds < 0 || (adSpend > 0 && p.unitsDeliveredInPeriod === 0)
+            ? ("unprofitable_ad" as const)
+            : netAfterAds > 0 && p.unitsDeliveredInPeriod > 0
+              ? ("winner" as const)
+              : p.ordersReceivedInPeriod >= 5
+                ? ("surge" as const)
+                : ("neutral" as const);
+
+      return {
+        name: p.productName,
+        sales: p.unitsDeliveredInPeriod,
+        totalOrders: p.ordersReceivedInPeriod,
+        rejectedOrders: p.rejectedOrdersInPeriod,
+        deliveryRate: p.deliveryRatePercent,
+        sellingPriceAvg: p.sellingPriceAvg,
+        cogsUnitPrice: p.cogsUnitPrice,
+        transitUnitCost: p.transitUnitCost,
+        landedCost: p.landedCost,
+        revenue: p.revenueInPeriod,
+        commissionsPerUnit: commPerUnit,
+        totalCost: p.landedCost * p.unitsDeliveredInPeriod,
+        adSpend,
+        adCampaignName: p.metaCampaignName,
+        netMargin: p.netProfitInPeriod,
+        netMarginAfterAds: netAfterAds,
+        netMarginUnit: p.netMarginPerUnit,
+        marginRate: p.revenueInPeriod > 0 ? Math.round((netAfterAds / p.revenueInPeriod) * 100) : 0,
+        roas,
+        performanceStatus: perfStatus,
+        currentStock: p.currentStock,
+        dailyVelocity: p.dailyVelocity,
+        daysOfStock: p.daysOfStockRemaining,
+        stockStatus: p.currentStock <= 0 ? "rupture" : p.daysOfStockRemaining < 7 ? "urgent" : "optimal",
+        reorderQuantity30d: Math.max(0, Math.ceil(p.dailyVelocity * 30 - p.currentStock)),
+      };
+    });
+
+    const toAuditItem = (p: ProductFinancialStats, reason: string) => {
+      const adSpend = p.adSpendInPeriod || 0;
+      const directCost = p.unitsDeliveredInPeriod * (p.landedCost + commPerUnit);
+      const netAfterAds = p.revenueInPeriod - directCost - adSpend;
+      const roas = adSpend > 0 ? Number((p.revenueInPeriod / adSpend).toFixed(2)) : 0;
+      return {
+        name: p.productName,
+        totalOrders: p.ordersReceivedInPeriod,
+        deliveredUnits: p.unitsDeliveredInPeriod,
+        deliveryRate: p.deliveryRatePercent,
+        revenue: p.revenueInPeriod,
+        totalDirectCost: directCost,
+        adSpend,
+        netAfterAds,
+        roas,
+        campaignName: p.metaCampaignName,
+        reason,
+      };
+    };
+
+    const highDemand = [...productsFinancialList]
+      .filter((p) => p.ordersReceivedInPeriod > 0)
+      .sort((a, b) => b.ordersReceivedInPeriod - a.ordersReceivedInPeriod)
+      .slice(0, 6)
+      .map((p) =>
+        toAuditItem(
+          p,
+          `${p.ordersReceivedInPeriod} cmd reçues · ${p.unitsDeliveredInPeriod} livrés (${p.deliveryRatePercent}%)`
+        )
+      );
+
+    const winners = productsFinancialList
+      .filter((p) => p.unitsDeliveredInPeriod > 0 && p.netProfitAfterAds > 0)
+      .sort((a, b) => b.netProfitAfterAds - a.netProfitAfterAds)
+      .map((p) =>
+        toAuditItem(
+          p,
+          p.adSpendInPeriod > 0
+            ? `Rentable : +${p.netProfitAfterAds.toLocaleString("fr-FR")} ${currency} net (ROAS ${(p.revenueInPeriod / p.adSpendInPeriod).toFixed(2)}x)`
+            : `Rentable sans pub enregistrée (+${p.netProfitAfterAds.toLocaleString("fr-FR")} ${currency})`
+        )
+      );
+
+    const unprofitableAds = productsFinancialList
+      .filter(
+        (p) =>
+          (p.adSpendInPeriod > 0 && p.netProfitAfterAds < 0) ||
+          (p.adSpendInPeriod > 0 && p.ordersReceivedInPeriod > 0 && p.unitsDeliveredInPeriod === 0) ||
+          (p.ordersReceivedInPeriod >= 2 && p.netProfitAfterAds < 0)
+      )
+      .sort((a, b) => a.netProfitAfterAds - b.netProfitAfterAds)
+      .map((p) => {
+        const loss = p.netProfitAfterAds;
+        const reason =
+          p.unitsDeliveredInPeriod === 0
+            ? `${p.ordersReceivedInPeriod} cmd mais 0 livrée — ${p.adSpendInPeriod.toLocaleString("fr-FR")} ${currency} de pub à perte`
+            : `Déficit réel ${loss.toLocaleString("fr-FR")} ${currency} (Pub ${p.adSpendInPeriod.toLocaleString("fr-FR")} ${currency}, livr. ${p.deliveryRatePercent}%)`;
+        return toAuditItem(p, reason);
+      });
+
+    const zeroOrderProducts = productsFinancialList
+      .filter((p) => p.ordersReceivedInPeriod === 0)
+      .map((p) => ({
+        name: p.productName,
+        currentStock: p.currentStock,
+        adSpend: p.adSpendInPeriod || 0,
+        campaignName: p.metaCampaignName,
+      }));
+
+    const visionNotes: string[] = [];
+    const totalWasteAds = unprofitableAds.reduce((s, u) => s + u.adSpend, 0);
+    const totalLossNet = unprofitableAds.reduce((s, u) => s + Math.min(0, u.netAfterAds), 0);
+    if (unprofitableAds.length > 0) {
+      visionNotes.push(
+        `Couper ou corriger ${unprofitableAds.length} produit(s) non rentable(s) : ${totalWasteAds.toLocaleString("fr-FR")} ${currency} dépensés en pub pour une perte nette cumulée de ${totalLossNet.toLocaleString("fr-FR")} ${currency}.`
+      );
+    }
+    if (winners.length > 0) {
+      const topW = winners[0];
+      visionNotes.push(
+        `Produit moteur à scaler : "${topW.name}" (${topW.deliveredUnits} livrés, +${topW.netAfterAds.toLocaleString("fr-FR")} ${currency} net réel).`
+      );
+    }
+    if (zeroOrderProducts.length > 0) {
+      visionNotes.push(
+        `${zeroOrderProducts.length} produit(s) en catalogue n'ont généré aucune commande sur la période : revoir l'offre ou stopper les frais associés.`
+      );
+    }
+    if (untrackedTotal > 0) {
+      const denom = Math.max(1, totalRevenueRef + untrackedTotal);
+      const share = Math.round((untrackedTotal / denom) * 100);
+      visionNotes.push(
+        `Contrôle hors-suivi : +${untrackedTotal.toLocaleString("fr-FR")} ${currency} (${share}% du CA) saisis en dehors du flux commandes. Pensez à canaliser ces ventes sur Azify/WariTrack pour un suivi 100 % automatique.`
+      );
+    }
+    if (visionNotes.length === 0) {
+      visionNotes.push(
+        "Catalogue sain : renseignez vos coûts d'achat et budgets publicitaires réels dans 'Catalogue Produits & Coûts' pour affiner la marge nette par produit."
+      );
+    }
+
+    const untrackedSummary: BilanUntrackedSummary | undefined =
+      untrackedTotal > 0
+        ? {
+            totalAmount: untrackedTotal,
+            count: filteredUntrackedEntries.length,
+            sharePercent: Math.round((untrackedTotal / Math.max(1, totalRevenueRef + untrackedTotal)) * 100),
+            entries: filteredUntrackedEntries.slice(0, 8).map((u) => ({
+              source: u.sourceLabel,
+              product: u.productName,
+              amount: u.amount,
+              date: new Date(u.dateTs).toLocaleDateString("fr-FR"),
+            })),
+          }
+        : undefined;
+
+    return {
+      bilanProducts,
+      productInsights: {
+        highDemand,
+        winners,
+        unprofitableAds,
+        zeroOrderProducts,
+        visionNotes,
+      },
+      untrackedSummary,
+    };
+  };
+
   const buildLedgerEntryReport = (entry: AccountingLedgerEntry): BilanReport => {
     const kpis = makeKpis({
       ca: entry.revenue,
@@ -786,25 +1191,7 @@ export default function ComptabiliteStock({
       currency: entry.currency,
     });
 
-    const products: BilanProduct[] = productsFinancialList.map((p) => ({
-      name: p.productName,
-      sales: p.unitsDeliveredInPeriod,
-      sellingPriceAvg: p.sellingPriceAvg,
-      cogsUnitPrice: p.cogsUnitPrice,
-      transitUnitCost: p.transitUnitCost,
-      landedCost: p.landedCost,
-      revenue: p.revenueInPeriod,
-      commissionsPerUnit: Math.round(entry.totalCommissions / Math.max(1, entry.unitsDelivered)),
-      totalCost: p.landedCost * p.unitsDeliveredInPeriod,
-      netMargin: p.netProfitInPeriod,
-      netMarginUnit: p.netMarginPerUnit,
-      marginRate: p.revenueInPeriod > 0 ? Math.round((p.netProfitInPeriod / p.revenueInPeriod) * 100) : 0,
-      currentStock: p.currentStock,
-      dailyVelocity: p.dailyVelocity,
-      daysOfStock: p.daysOfStockRemaining,
-      stockStatus: p.currentStock <= 0 ? "rupture" : p.daysOfStockRemaining < 7 ? "urgent" : "optimal",
-      reorderQuantity30d: Math.max(0, Math.ceil(p.dailyVelocity * 30 - p.currentStock)),
-    }));
+    const { bilanProducts, productInsights, untrackedSummary } = buildProductInsightsAndSummary(entry.revenue);
 
     const stockAlerts = productsFinancialList.map((p) => ({
       productName: p.productName,
@@ -840,43 +1227,51 @@ export default function ComptabiliteStock({
         { label: "Livrées et encaissées", value: entry.ordersDelivered },
       ],
       employees: [],
-      products,
+      products: bilanProducts,
+      productInsights,
+      untrackedSummary,
       stockAlerts,
       treasurySplit,
-      analysisMarkdown: entry.aiNotes ? `### Notes comptables\n\n${entry.aiNotes}` : `Clôture officielle enregistrée dans le Grand Livre. CA : ${entry.revenue.toLocaleString('fr-FR')} ${entry.currency}. Marge Nette : ${entry.netProfit.toLocaleString('fr-FR')} ${entry.currency}.`,
+      analysisMarkdown: entry.aiNotes ? `### Notes comptables\n\n${entry.aiNotes}` : "",
     };
   };
 
   const buildCurrentLedgerBilanReport = (): BilanReport => {
+    const liveOrdersDelivered = filteredOrders.filter(
+      (o) => o.statutCloseuse === "livre" || o.statutLivreur === "livre" || (o as any).status === "delivered"
+    );
+    const liveTrackedRev = liveOrdersDelivered.reduce(
+      (s, o) => s + (Number(o.amount ?? (o as any).price) || 0),
+      0
+    );
+    const liveRej = filteredOrders.filter((o) => {
+      const sc = String(o.statutCloseuse || "");
+      const sl = String(o.statutLivreur || "");
+      return sc === "rejete" || sl === "rejete" || sc === "annule";
+    }).length;
+    const liveInj = filteredOrders.filter(
+      (o) => o.statutCloseuse === "injoignable" || o.statutLivreur === "injoignable"
+    ).length;
+    const liveConf = filteredOrders.filter((o) => {
+      const sc = String(o.statutCloseuse || "");
+      return sc === "confirme" || sc === "livre";
+    }).length;
+
+    const effectiveRev = summaryTotals.totalRev > 0 ? summaryTotals.totalRev : liveTrackedRev + untrackedTotal;
+    const effectiveRec = summaryTotals.totalOrdersRec > 0 ? summaryTotals.totalOrdersRec : filteredOrders.length;
+    const effectiveDeliv = summaryTotals.totalOrdersDeliv > 0 ? summaryTotals.totalOrdersDeliv : liveOrdersDelivered.length;
+
     const kpis = makeKpis({
-      ca: summaryTotals.totalRev,
-      recues: summaryTotals.totalOrdersRec,
-      confirmees: summaryTotals.totalOrdersRec,
-      livrees: summaryTotals.totalOrdersDeliv,
-      injoignables: 0,
-      rejetees: Math.max(0, summaryTotals.totalOrdersRec - summaryTotals.totalOrdersDeliv),
+      ca: effectiveRev,
+      recues: effectiveRec,
+      confirmees: summaryTotals.totalOrdersRec > 0 ? effectiveRec : liveConf,
+      livrees: effectiveDeliv,
+      injoignables: liveInj,
+      rejetees: summaryTotals.totalOrdersRec > 0 ? Math.max(0, effectiveRec - effectiveDeliv) : liveRej,
       currency,
     });
 
-    const products: BilanProduct[] = productsFinancialList.map((p) => ({
-      name: p.productName,
-      sales: p.unitsDeliveredInPeriod,
-      sellingPriceAvg: p.sellingPriceAvg,
-      cogsUnitPrice: p.cogsUnitPrice,
-      transitUnitCost: p.transitUnitCost,
-      landedCost: p.landedCost,
-      revenue: p.revenueInPeriod,
-      commissionsPerUnit: Math.round(summaryTotals.totalComm / Math.max(1, summaryTotals.totalUnits)),
-      totalCost: p.landedCost * p.unitsDeliveredInPeriod,
-      netMargin: p.netProfitInPeriod,
-      netMarginUnit: p.netMarginPerUnit,
-      marginRate: p.revenueInPeriod > 0 ? Math.round((p.netProfitInPeriod / p.revenueInPeriod) * 100) : 0,
-      currentStock: p.currentStock,
-      dailyVelocity: p.dailyVelocity,
-      daysOfStock: p.daysOfStockRemaining,
-      stockStatus: p.currentStock <= 0 ? "rupture" : p.daysOfStockRemaining < 7 ? "urgent" : "optimal",
-      reorderQuantity30d: Math.max(0, Math.ceil(p.dailyVelocity * 30 - p.currentStock)),
-    }));
+    const { bilanProducts, productInsights, untrackedSummary } = buildProductInsightsAndSummary(effectiveRev);
 
     const stockAlerts = productsFinancialList.map((p) => ({
       productName: p.productName,
@@ -888,34 +1283,39 @@ export default function ComptabiliteStock({
       recommendation: p.currentStock <= 0 ? "Rupture immédiate" : p.daysOfStockRemaining < 7 ? "Commander d'urgence" : p.daysOfStockRemaining <= 14 ? "Surveillance active" : "Stock optimal",
     }));
 
+    const totalProductAds = productsFinancialList.reduce((s, p) => s + (p.adSpendInPeriod || 0), 0);
+    const effectiveAds = Math.max(summaryTotals.totalAds, totalProductAds);
+
     const treasurySplit = {
-      totalRevenue: summaryTotals.totalRev,
-      totalExpenses: summaryTotals.totalLanded + summaryTotals.totalComm + summaryTotals.totalAds,
-      netMargin: summaryTotals.totalProfit,
+      totalRevenue: effectiveRev,
+      totalExpenses: summaryTotals.totalLanded + summaryTotals.totalComm + effectiveAds,
+      netMargin: summaryTotals.totalProfit || effectiveRev - effectiveAds,
       reinvestmentRate: 65,
-      reinvestmentAmount: Math.round(summaryTotals.totalRev * 0.65),
+      reinvestmentAmount: Math.round(effectiveRev * 0.65),
       reinvestmentLabel: "Fonds de roulement, réassort usine et campagnes Ads Meta / TikTok",
       dividendRate: 35,
-      dividendAmount: Math.round(summaryTotals.totalRev * 0.35),
+      dividendAmount: Math.round(effectiveRev * 0.35),
       dividendLabel: "Bénéfice net distribuable en dividendes sécurisés",
     };
 
     return {
-      title: `Bilan Comptable & Stocks - ${activeTeam?.name || "Afrique Globale"}`,
-      team: activeTeam?.name || "Afrique Globale",
+      title: `Bilan Comptable & Produits - ${activeTeam?.name || "Toutes les équipes"}`,
+      team: activeTeam?.name || "Toutes les équipes",
       periodLabel: period ? periodLabel(period) : "Période en cours",
       generatedAt: new Date().toISOString(),
       currency,
       kpis,
       funnel: [
-        { label: "Commandes reçues", value: summaryTotals.totalOrdersRec },
-        { label: "Livrées et payées", value: summaryTotals.totalOrdersDeliv },
+        { label: "Commandes reçues", value: effectiveRec },
+        { label: "Livrées et payées", value: effectiveDeliv },
       ],
       employees: [],
-      products,
+      products: bilanProducts,
+      productInsights,
+      untrackedSummary,
       stockAlerts,
       treasurySplit,
-      analysisMarkdown: `### Bilan comptable consolidé - ${activeTeam?.name || "Afrique Globale"}\n\nChiffre d'affaires livré : ${summaryTotals.totalRev.toLocaleString('fr-FR')} ${currency}.\nMarge nette dégagée : ${summaryTotals.totalProfit.toLocaleString('fr-FR')} ${currency}.\nTotal des dépenses publicitaires : ${summaryTotals.totalAds.toLocaleString('fr-FR')} ${currency}.`,
+      analysisMarkdown: "",
     };
   };
 
@@ -1012,18 +1412,23 @@ export default function ComptabiliteStock({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setAzifySyncing(true);
-                  setTimeout(() => {
-                    setAzifySyncing(false);
-                    showToast("Catalogue et stocks synchronisés avec Azify");
-                  }, 600);
-                }}
+                onClick={handleSyncAzifyCatalog}
                 disabled={azifySyncing}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-surface-border bg-surface px-3 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:border-slate-400 transition cursor-pointer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-surface-border bg-surface px-3 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:border-slate-400 transition cursor-pointer disabled:opacity-60"
+                title="Importer les produits et campagnes réelles depuis vos boutiques Azify connectées"
               >
                 <RefreshCw className={`h-3.5 w-3.5 text-emerald-500 ${azifySyncing ? "animate-spin" : ""}`} />
                 <span className="hidden sm:inline">{azifySyncing ? "Synchro..." : "Synchro Azify"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowUntrackedModal(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 px-3 text-xs font-bold text-amber-700 dark:text-amber-300 transition cursor-pointer"
+                title="Déclarer une recette encaissée hors suivi de commandes"
+              >
+                <Coins className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">+ Hors-suivi</span>
               </button>
 
               <ExportMenu getReport={buildCurrentLedgerBilanReport} buttonLabel="Exporter le bilan" />
@@ -1067,6 +1472,13 @@ export default function ComptabiliteStock({
                   className="rounded-lg bg-emerald-600 text-white font-bold px-2.5 py-1 hover:bg-emerald-500 transition cursor-pointer"
                 >
                   Consolider
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDeleteSelectedLedger}
+                  className="rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-300 font-bold px-2.5 py-1 hover:bg-rose-500/20 transition cursor-pointer"
+                >
+                  Supprimer
                 </button>
               </div>
             )}
@@ -1113,6 +1525,17 @@ export default function ComptabiliteStock({
 
           {/* Droite : Agrégats Financiers en direct */}
           <div className="hidden md:flex items-center gap-4 text-xs font-medium">
+            {untrackedTotal > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowUntrackedListModal(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition cursor-pointer"
+                title="Consulter ou supprimer les recettes hors-suivi"
+              >
+                <span>Hors-suivi : +{untrackedTotal.toLocaleString("fr-FR")} {currency}</span>
+                <span className="opacity-75">({filteredUntrackedEntries.length})</span>
+              </button>
+            )}
             <div>
               <span className="text-slate-600 dark:text-slate-400 mr-1.5">CA Total :</span>
               <strong className="tabular-nums font-bold text-slate-900 dark:text-slate-100">
@@ -1561,24 +1984,31 @@ export default function ComptabiliteStock({
                           </span>
                         </td>
 
-                        {/* 3. Prix de Vente Moyen & Marge nette par pièce */}
+                        {/* 3. Prix de Vente Moyen & Marge nette après pub */}
                         <td className="px-4 py-4 text-right whitespace-nowrap">
                           <div className="font-semibold tabular-nums text-xs text-slate-800 dark:text-slate-200">
-                            {p.sellingPriceAvg.toLocaleString("fr-FR")} {currency}
+                            {p.sellingPriceAvg > 0 ? `${p.sellingPriceAvg.toLocaleString("fr-FR")} ${currency}` : "—"}
                           </div>
-                          <span className="text-[11px] font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 block mt-0.5">
-                            +{p.netMarginPerUnit.toLocaleString("fr-FR")} {currency} / pce
+                          <span
+                            className={`text-[11px] font-semibold tabular-nums block mt-0.5 ${
+                              p.netProfitAfterAds < 0
+                                ? "text-rose-600 dark:text-rose-400"
+                                : "text-emerald-600 dark:text-emerald-400"
+                            }`}
+                          >
+                            {p.netProfitAfterAds >= 0 ? "+" : ""}
+                            {p.netProfitAfterAds.toLocaleString("fr-FR")} {currency} net
                           </span>
                         </td>
 
-                        {/* 4. Stock Actuel */}
+                        {/* 4. Stock Actuel & Affluence Commandes */}
                         <td className="px-4 py-4 text-right whitespace-nowrap">
                           <span className="font-bold tabular-nums text-slate-900 dark:text-slate-100 text-xs sm:text-[13px]">
                             {p.currentStock}
                           </span>
                           <span className="text-[11px] text-slate-500 ml-1">pcs</span>
                           <span className="text-[10px] text-slate-400 block tabular-nums">
-                            {p.unitsDeliveredInPeriod} vendues
+                            {p.ordersReceivedInPeriod} cmd · {p.unitsDeliveredInPeriod} livrées
                           </span>
                         </td>
 
@@ -1608,10 +2038,17 @@ export default function ComptabiliteStock({
                         {/* 6. Campagne Meta Ads Liée */}
                         <td className="px-4 py-4 whitespace-nowrap">
                           {p.metaCampaignName ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-100 dark:bg-[#151c3d] px-2.5 py-1 text-xs font-semibold text-indigo-900 dark:text-indigo-200 max-w-[180px] truncate">
-                              <Radio className="h-3 w-3 text-indigo-500 shrink-0" />
-                              <span className="truncate">{p.metaCampaignName}</span>
-                            </span>
+                            <div className="space-y-0.5">
+                              <span className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-100 dark:bg-[#151c3d] px-2.5 py-1 text-xs font-semibold text-indigo-900 dark:text-indigo-200 max-w-[180px] truncate">
+                                <Radio className="h-3 w-3 text-indigo-500 shrink-0" />
+                                <span className="truncate">{p.metaCampaignName}</span>
+                              </span>
+                              {p.adSpendInPeriod > 0 && (
+                                <span className="block text-[10px] font-semibold tabular-nums text-slate-500">
+                                  Pub : {p.adSpendInPeriod.toLocaleString("fr-FR")} {currency}
+                                </span>
+                              )}
+                            </div>
                           ) : (
                             <button
                               type="button"
@@ -1623,6 +2060,7 @@ export default function ComptabiliteStock({
                                 setFormInitialStock(String(p.currentStock));
                                 setFormLowThreshold(String(p.lowStockThreshold));
                                 setFormMetaCampaign(p.metaCampaignName || "");
+                                setFormAdSpend(String(p.adSpendInPeriod || 0));
                               }}
                               className="inline-flex items-center gap-1 rounded-lg border border-dashed border-surface-border hover:border-brand px-2.5 py-1 text-xs text-slate-400 hover:text-brand transition cursor-pointer"
                             >
@@ -1679,6 +2117,7 @@ export default function ComptabiliteStock({
                                 setFormInitialStock(String(p.currentStock));
                                 setFormLowThreshold(String(p.lowStockThreshold));
                                 setFormMetaCampaign(p.metaCampaignName || "");
+                                setFormAdSpend(String(p.adSpendInPeriod || 0));
                               }}
                               className="inline-flex items-center gap-1 rounded-lg border border-surface-border bg-surface hover:border-slate-400 text-slate-700 dark:text-slate-200 px-2.5 py-1 text-xs font-medium transition cursor-pointer"
                             >
@@ -1901,11 +2340,12 @@ export default function ComptabiliteStock({
             <div className="flex gap-3 pt-3 border-t border-surface-border">
               <button
                 type="button"
-                onClick={() => {
-                  deleteAccountingLedgerEntry(workspaceId, activeDetailEntry.id);
-                  setLedgerEntries((prev) => prev.filter((e) => e.id !== activeDetailEntry.id));
+                onClick={async () => {
+                  const targetId = activeDetailEntry.id;
+                  setLedgerEntries((prev) => prev.filter((e) => e.id !== targetId));
                   setActiveDetailEntry(null);
-                  showToast("Clôture supprimée du Grand Livre");
+                  await deleteAccountingLedgerEntry(workspaceId, targetId);
+                  showToast("Clôture supprimée définitivement du Grand Livre");
                 }}
                 className="rounded-xl border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 bg-rose-50 hover:bg-rose-100 dark:bg-[#34141a] dark:hover:bg-[#451821] px-3 py-2 text-xs font-bold transition cursor-pointer"
               >

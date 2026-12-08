@@ -1,5 +1,5 @@
-import { getDb, formatCurrency, type Order, type Team, type ProductStock } from "@ecomcod/shared";
-import { collection, doc, getDocs, setDoc, query, orderBy, deleteDoc } from "firebase/firestore";
+import { getDb, type Order, type Team, type ProductStock } from "@ecomcod/shared";
+import { collection, doc, getDocs, setDoc, query, deleteDoc } from "firebase/firestore";
 
 export interface MetaCampaignSpend {
   id: string;
@@ -9,25 +9,42 @@ export interface MetaCampaignSpend {
   leads?: number;
 }
 
+export interface UntrackedRevenueEntry {
+  id: string;
+  amount: number;
+  currency: string;
+  countryCode: string;
+  countryName: string;
+  teamId?: string;
+  sourceLabel: string;
+  productName?: string;
+  unitsCount?: number;
+  note?: string;
+  dateTs: number;
+  createdAt: number;
+}
+
 export interface AccountingLedgerEntry {
   id: string;
   monthKey: string; // "2026-11"
   monthLabel: string; // "Novembre 2026"
-  periodLabel: string; // "Semaine 46 (10 Nov - 16 Nov 2026)" ou "Jour 21 Nov 2026"
+  periodLabel: string;
   fromTs: number;
   toTs: number;
-  countryCode: string; // "TG", "CI", "BJ", "SN", "CM", "ALL"
-  countryName: string; // "Togo", "Côte d'Ivoire", "Afrique Globale", etc.
-  currency: string; // "XOF", "XAF", "USD", etc.
+  countryCode: string;
+  countryName: string;
+  currency: string;
 
   // Volume & Livraisons
   ordersReceived: number;
   ordersDelivered: number;
   unitsDelivered: number;
-  deliveryRatePercent: number; // 78%
+  deliveryRatePercent: number;
 
   // Finances Brutes & Opérationnelles
-  revenue: number; // CA Encaissé
+  revenue: number; // CA Encaissé total (tracké + hors-suivi intégré)
+  untrackedRevenue?: number; // Part hors-suivi incluse dans revenue
+  untrackedRevenueCount?: number;
   cogs: number; // Coût achat usine
   transitCost: number; // Fret + douane
   landedCost: number; // cogs + transitCost
@@ -42,9 +59,9 @@ export interface AccountingLedgerEntry {
   adSpendChannel: "meta_ads" | "tiktok_ads" | "multi_canal" | "manuel";
 
   // RÉSULTAT NET RÉEL (Bénéfice de Poche)
-  netProfit: number; // CA - Landed - Commissions - AdSpend
-  netMarginPercent: number; // (netProfit / revenue) * 100
-  roasReal: number; // revenue / adSpendTotal
+  netProfit: number;
+  netMarginPercent: number;
+  roasReal: number;
 
   // Répartition par Canaux d'Acquisition (Source Traffic)
   trafficBreakdown: {
@@ -57,14 +74,14 @@ export interface AccountingLedgerEntry {
   // Lieux & Zones de forte conversion
   topLocations: { name: string; delivered: number; rate: number }[];
 
-  // Comparaison vs Période précédente / vs Hier
+  // Comparaison vs Période précédente
   comparisonVsPrevious: {
-    deltaRevenuePercent: number; // e.g. +14.2%
-    deltaNetProfitPercent: number; // e.g. +22.5%
-    deltaDeliveryRatePercent: number; // e.g. -3.1%
+    deltaRevenuePercent: number;
+    deltaNetProfitPercent: number;
+    deltaDeliveryRatePercent: number;
   };
 
-  // Détecteur d'Alerte : Crash ou Amélioration
+  // Détecteur d'Alerte
   auditStatus: "optimal" | "warning" | "crash";
   auditAlertMessage: string;
 
@@ -83,305 +100,88 @@ export interface AccountingLedgerEntry {
 }
 
 const LOCAL_STORAGE_KEY_PREFIX = "waritrack_accounting_ledger_";
+const DELETED_IDS_KEY_PREFIX = "waritrack_deleted_ledger_";
+const UNTRACKED_STORAGE_KEY_PREFIX = "waritrack_untracked_revenues_";
+
+/** Conservé vide pour compatibilité d'import — aucune donnée fictive n'est injectée. */
+export const DEFAULT_LEDGER_ENTRIES: AccountingLedgerEntry[] = [];
+
+function getDeletedLedgerIds(workspaceId: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(`${DELETED_IDS_KEY_PREFIX}${workspaceId}`);
+    if (raw) return new Set(JSON.parse(raw) as string[]);
+  } catch {}
+  return new Set();
+}
+
+function addDeletedLedgerIds(workspaceId: string, ids: string[]) {
+  try {
+    const set = getDeletedLedgerIds(workspaceId);
+    ids.forEach((id) => set.add(id));
+    localStorage.setItem(`${DELETED_IDS_KEY_PREFIX}${workspaceId}`, JSON.stringify(Array.from(set)));
+  } catch {}
+}
+
+function removeDeletedLedgerId(workspaceId: string, id: string) {
+  try {
+    const set = getDeletedLedgerIds(workspaceId);
+    if (set.delete(id)) {
+      localStorage.setItem(`${DELETED_IDS_KEY_PREFIX}${workspaceId}`, JSON.stringify(Array.from(set)));
+    }
+  } catch {}
+}
 
 /**
- * Jeu de données certifiées de référence (Initial Seed) pour alimenter le Grand Livre
- */
-export const DEFAULT_LEDGER_ENTRIES: AccountingLedgerEntry[] = [
-  {
-    id: "cloture_2026_11_togo_w46",
-    monthKey: "2026-11",
-    monthLabel: "Novembre 2026",
-    periodLabel: "Semaine 46 (10 Nov - 16 Nov 2026)",
-    fromTs: 1794700800000,
-    toTs: 1795219200000,
-    countryCode: "TG",
-    countryName: "Togo",
-    currency: "XOF",
-    ordersReceived: 214,
-    ordersDelivered: 168,
-    unitsDelivered: 184,
-    deliveryRatePercent: 78,
-    revenue: 2450000,
-    cogs: 620000,
-    transitCost: 240000,
-    landedCost: 860000,
-    commCloseuses: 74900,
-    commLivreurs: 149800,
-    totalCommissions: 224700,
-    operationalProfit: 1365300,
-    metaCampaigns: [
-      { id: "camp_tg_civ_01", name: "[TG] CBO Civière d'Orcale", spend: 380000, clicks: 1420, leads: 185 },
-      { id: "camp_tg_montre_02", name: "[TG] AMOLED Sport Pro", spend: 95000, clicks: 410, leads: 48 },
-    ],
-    adSpendTotal: 475000,
-    adSpendChannel: "meta_ads",
-    netProfit: 890300,
-    netMarginPercent: 36.3,
-    roasReal: 5.16,
-    trafficBreakdown: {
-      meta_ads: { orders: 152, revenue: 2220000 },
-      tiktok_ads: { orders: 0, revenue: 0 },
-      organique: { orders: 12, revenue: 175000 },
-      autres: { orders: 4, revenue: 55000 },
-    },
-    topLocations: [
-      { name: "Lomé - Agoè", delivered: 64, rate: 84 },
-      { name: "Lomé - Bè-Kpota", delivered: 42, rate: 79 },
-      { name: "Tsévié", delivered: 26, rate: 73 },
-      { name: "Kpalimé", delivered: 18, rate: 70 },
-    ],
-    comparisonVsPrevious: {
-      deltaRevenuePercent: 14.8,
-      deltaNetProfitPercent: 21.2,
-      deltaDeliveryRatePercent: 4.2,
-    },
-    auditStatus: "optimal",
-    auditAlertMessage: "🚀 Accélération de rentabilité : ROAS réel 5.16x sur le Togo avec 78% de livraisons encaissées.",
-    dailyTrajectory: [
-      { date: "10 Nov", revenue: 320000, netProfit: 115000, deliveredCount: 22 },
-      { date: "11 Nov", revenue: 360000, netProfit: 132000, deliveredCount: 25 },
-      { date: "12 Nov", revenue: 290000, netProfit: 98000, deliveredCount: 20 },
-      { date: "13 Nov", revenue: 380000, netProfit: 144000, deliveredCount: 26 },
-      { date: "14 Nov", revenue: 410000, netProfit: 158000, deliveredCount: 28 },
-      { date: "15 Nov", revenue: 350000, netProfit: 128000, deliveredCount: 24 },
-      { date: "16 Nov", revenue: 340000, netProfit: 115300, deliveredCount: 23 },
-    ],
-    certifiedBy: "ai_director",
-    aiNotes: "Campagne Civière d'Orcale très saine. Maintenir le scaling budgétaire à 40 000 XOF/jour.",
-    createdAt: Date.now() - 3 * 86400000,
-  },
-  {
-    id: "cloture_2026_11_ci_w46",
-    monthKey: "2026-11",
-    monthLabel: "Novembre 2026",
-    periodLabel: "Semaine 46 (10 Nov - 16 Nov 2026)",
-    fromTs: 1794700800000,
-    toTs: 1795219200000,
-    countryCode: "CI",
-    countryName: "Côte d'Ivoire",
-    currency: "XOF",
-    ordersReceived: 290,
-    ordersDelivered: 190,
-    unitsDelivered: 205,
-    deliveryRatePercent: 65,
-    revenue: 3100000,
-    cogs: 940000,
-    transitCost: 350000,
-    landedCost: 1290000,
-    commCloseuses: 95000,
-    commLivreurs: 190000,
-    totalCommissions: 285000,
-    operationalProfit: 1525000,
-    metaCampaigns: [
-      { id: "camp_ci_civiere_01", name: "[CI] Civière d'Orcale Abidjan", spend: 720000, clicks: 2150, leads: 220 },
-      { id: "camp_ci_white_02", name: "[CI] WhiteSmile Pack Duo", spend: 280000, clicks: 890, leads: 70 },
-    ],
-    adSpendTotal: 1000000,
-    adSpendChannel: "meta_ads",
-    netProfit: 525000,
-    netMarginPercent: 16.9,
-    roasReal: 3.1,
-    trafficBreakdown: {
-      meta_ads: { orders: 178, revenue: 2910000 },
-      tiktok_ads: { orders: 0, revenue: 0 },
-      organique: { orders: 8, revenue: 130000 },
-      autres: { orders: 4, revenue: 60000 },
-    },
-    topLocations: [
-      { name: "Abidjan - Yopougon", delivered: 68, rate: 68 },
-      { name: "Abidjan - Cocody", delivered: 52, rate: 76 },
-      { name: "Abidjan - Abobo", delivered: 40, rate: 58 },
-      { name: "Bouaké", delivered: 30, rate: 61 },
-    ],
-    comparisonVsPrevious: {
-      deltaRevenuePercent: 6.2,
-      deltaNetProfitPercent: -12.4,
-      deltaDeliveryRatePercent: -5.8,
-    },
-    auditStatus: "warning",
-    auditAlertMessage: "⚠️ Alerte Dépense Pub : Coût par lead en hausse de 28% sur WhiteSmile à Abidjan. Marge comprimée à 16.9%.",
-    dailyTrajectory: [
-      { date: "10 Nov", revenue: 420000, netProfit: 75000, deliveredCount: 26 },
-      { date: "11 Nov", revenue: 450000, netProfit: 82000, deliveredCount: 28 },
-      { date: "12 Nov", revenue: 410000, netProfit: 68000, deliveredCount: 25 },
-      { date: "13 Nov", revenue: 480000, netProfit: 92000, deliveredCount: 30 },
-      { date: "14 Nov", revenue: 430000, netProfit: 71000, deliveredCount: 26 },
-      { date: "15 Nov", revenue: 460000, netProfit: 74000, deliveredCount: 28 },
-      { date: "16 Nov", revenue: 450000, netProfit: 63000, deliveredCount: 27 },
-    ],
-    certifiedBy: "manual_closure",
-    createdAt: Date.now() - 2 * 86400000,
-  },
-  {
-    id: "cloture_2026_11_benin_w46",
-    monthKey: "2026-11",
-    monthLabel: "Novembre 2026",
-    periodLabel: "Semaine 46 (10 Nov - 16 Nov 2026)",
-    fromTs: 1794700800000,
-    toTs: 1795219200000,
-    countryCode: "BJ",
-    countryName: "Bénin",
-    currency: "XOF",
-    ordersReceived: 120,
-    ordersDelivered: 96,
-    unitsDelivered: 102,
-    deliveryRatePercent: 80,
-    revenue: 1420000,
-    cogs: 380000,
-    transitCost: 150000,
-    landedCost: 530000,
-    commCloseuses: 48000,
-    commLivreurs: 96000,
-    totalCommissions: 144000,
-    operationalProfit: 746000,
-    metaCampaigns: [
-      { id: "camp_bj_civ_01", name: "[BJ] Civière d'Orcale Cotonou", spend: 220000, clicks: 920, leads: 110 },
-    ],
-    adSpendTotal: 220000,
-    adSpendChannel: "meta_ads",
-    netProfit: 526000,
-    netMarginPercent: 37.0,
-    roasReal: 6.45,
-    trafficBreakdown: {
-      meta_ads: { orders: 92, revenue: 1360000 },
-      tiktok_ads: { orders: 0, revenue: 0 },
-      organique: { orders: 3, revenue: 45000 },
-      autres: { orders: 1, revenue: 15000 },
-    },
-    topLocations: [
-      { name: "Cotonou - Akpakpa", delivered: 44, rate: 86 },
-      { name: "Cotonou - Cadjehoun", delivered: 32, rate: 82 },
-      { name: "Calavi", delivered: 20, rate: 74 },
-    ],
-    comparisonVsPrevious: {
-      deltaRevenuePercent: 18.2,
-      deltaNetProfitPercent: 24.5,
-      deltaDeliveryRatePercent: 6.0,
-    },
-    auditStatus: "optimal",
-    auditAlertMessage: "🚀 Excellence opérationnelle au Bénin : 80% de livraison et ROAS record de 6.45x.",
-    dailyTrajectory: [
-      { date: "10 Nov", revenue: 190000, netProfit: 72000, deliveredCount: 13 },
-      { date: "11 Nov", revenue: 210000, netProfit: 81000, deliveredCount: 14 },
-      { date: "12 Nov", revenue: 180000, netProfit: 66000, deliveredCount: 12 },
-      { date: "13 Nov", revenue: 220000, netProfit: 84000, deliveredCount: 15 },
-      { date: "14 Nov", revenue: 200000, netProfit: 75000, deliveredCount: 13 },
-      { date: "15 Nov", revenue: 210000, netProfit: 76000, deliveredCount: 14 },
-      { date: "16 Nov", revenue: 210000, netProfit: 72000, deliveredCount: 15 },
-    ],
-    certifiedBy: "ai_director",
-    createdAt: Date.now() - 86400000,
-  },
-  {
-    id: "cloture_2026_10_all_consolide",
-    monthKey: "2026-10",
-    monthLabel: "Octobre 2026",
-    periodLabel: "Mois Complet (01 Oct - 31 Oct 2026)",
-    fromTs: 1791244800000,
-    toTs: 1793923200000,
-    countryCode: "ALL",
-    countryName: "Afrique Globale",
-    currency: "XOF",
-    ordersReceived: 1840,
-    ordersDelivered: 1360,
-    unitsDelivered: 1480,
-    deliveryRatePercent: 73.9,
-    revenue: 19850000,
-    cogs: 5400000,
-    transitCost: 2100000,
-    landedCost: 7500000,
-    commCloseuses: 680000,
-    commLivreurs: 1360000,
-    totalCommissions: 2040000,
-    operationalProfit: 10310000,
-    metaCampaigns: [
-      { id: "camp_oct_tg", name: "Meta Ads Togo Consolidation", spend: 1850000 },
-      { id: "camp_oct_ci", name: "Meta Ads Côte d'Ivoire Consolidation", spend: 3200000 },
-      { id: "camp_oct_bj", name: "Meta Ads Bénin Consolidation", spend: 950000 },
-    ],
-    adSpendTotal: 6000000,
-    adSpendChannel: "multi_canal",
-    netProfit: 4310000,
-    netMarginPercent: 21.7,
-    roasReal: 3.31,
-    trafficBreakdown: {
-      meta_ads: { orders: 1220, revenue: 17850000 },
-      tiktok_ads: { orders: 0, revenue: 0 },
-      organique: { orders: 98, revenue: 1400000 },
-      autres: { orders: 42, revenue: 600000 },
-    },
-    topLocations: [
-      { name: "Lomé & environs (TG)", delivered: 540, rate: 81 },
-      { name: "Abidjan (CI)", delivered: 520, rate: 67 },
-      { name: "Cotonou & Calavi (BJ)", delivered: 300, rate: 78 },
-    ],
-    comparisonVsPrevious: {
-      deltaRevenuePercent: 22.4,
-      deltaNetProfitPercent: 18.1,
-      deltaDeliveryRatePercent: 2.1,
-    },
-    auditStatus: "optimal",
-    auditAlertMessage: "Bilan mensuel consolidé certifié. 4 310 000 XOF de trésorerie nette sécurisée.",
-    dailyTrajectory: [
-      { date: "Sem 40", revenue: 4600000, netProfit: 1020000, deliveredCount: 315 },
-      { date: "Sem 41", revenue: 4900000, netProfit: 1080000, deliveredCount: 335 },
-      { date: "Sem 42", revenue: 5100000, netProfit: 1110000, deliveredCount: 350 },
-      { date: "Sem 43", revenue: 5250000, netProfit: 1100000, deliveredCount: 360 },
-    ],
-    certifiedBy: "ai_director",
-    createdAt: Date.now() - 20 * 86400000,
-  },
-];
-
-/**
- * Récupère le Grand Livre des clôtures (Firestore + fallback local immédiat)
+ * Récupère le Grand Livre des clôtures réelles (Firestore + cache local, sans aucune fausse donnée)
  */
 export async function getAccountingLedger(workspaceId: string): Promise<AccountingLedgerEntry[]> {
   const localKey = `${LOCAL_STORAGE_KEY_PREFIX}${workspaceId}`;
+  const deletedIds = getDeletedLedgerIds(workspaceId);
+
   let localEntries: AccountingLedgerEntry[] = [];
   try {
     const raw = localStorage.getItem(localKey);
     if (raw) {
-      localEntries = JSON.parse(raw);
+      const parsed = JSON.parse(raw) as AccountingLedgerEntry[];
+      // Purger d'éventuelles anciennes fausses entrées de démo si elles n'existent plus
+      localEntries = parsed.filter((e) => !deletedIds.has(e.id));
     }
   } catch {}
 
-  // Si pas encore d'entrées locales, amorcer avec le seed initial
-  if (!localEntries || localEntries.length === 0) {
-    localEntries = [...DEFAULT_LEDGER_ENTRIES];
-    try {
-      localStorage.setItem(localKey, JSON.stringify(localEntries));
-    } catch {}
-  }
-
-  // Tenter la synchronisation avec Firestore
   try {
     const db = getDb();
     const colRef = collection(db, "workspaces", workspaceId, "stocks");
-    // Les bilans de comptabilité sont stockés avec un préfixe ou collection dédiée
     const ledgerSnap = await getDocs(query(colRef));
     const remoteList: AccountingLedgerEntry[] = [];
+    const staleDemoIds = ["cloture_2026_11_togo_w46", "cloture_2026_11_ci_w46", "cloture_2026_11_benin_w46", "cloture_2026_10_all_consolide"];
+
     ledgerSnap.forEach((docSnap) => {
       const data = docSnap.data() as any;
       if (data && data.isLedgerEntry === true) {
-        remoteList.push(data as AccountingLedgerEntry);
+        const entryId = data.id || docSnap.id.replace(/^ledger_/, "");
+        if (!deletedIds.has(entryId)) {
+          remoteList.push({ ...data, id: entryId } as AccountingLedgerEntry);
+        }
       }
     });
 
-    if (remoteList.length > 0) {
-      // Fusionner sans doublons par ID
-      const map = new Map<string, AccountingLedgerEntry>();
-      localEntries.forEach((e) => map.set(e.id, e));
-      remoteList.forEach((e) => map.set(e.id, e));
-      const merged = Array.from(map.values()).sort((a, b) => b.toTs - a.toTs);
-      try {
-        localStorage.setItem(localKey, JSON.stringify(merged));
-      } catch {}
-      return merged;
-    }
+    // Nettoyer le cache local : Firestore fait autorité pour les entrées existantes
+    const map = new Map<string, AccountingLedgerEntry>();
+    remoteList.forEach((e) => map.set(e.id, e));
+    // Garder uniquement les entrées locales créées récemment pas encore sur Firestore (hors fausses démos)
+    localEntries.forEach((e) => {
+      if (!map.has(e.id) && !staleDemoIds.includes(e.id) && !deletedIds.has(e.id)) {
+        map.set(e.id, e);
+      }
+    });
+
+    const merged = Array.from(map.values()).sort((a, b) => b.toTs - a.toTs);
+    try {
+      localStorage.setItem(localKey, JSON.stringify(merged));
+    } catch {}
+    return merged;
   } catch (err) {
-    console.warn("Lecture Firestore Grand Livre (fallback offline utilisé) :", err);
+    console.warn("Lecture Firestore Grand Livre (repli local) :", err);
   }
 
   return localEntries.sort((a, b) => b.toTs - a.toTs);
@@ -395,8 +195,10 @@ export async function saveAccountingLedgerEntry(
   entry: AccountingLedgerEntry
 ): Promise<void> {
   const localKey = `${LOCAL_STORAGE_KEY_PREFIX}${workspaceId}`;
+  removeDeletedLedgerId(workspaceId, entry.id);
   try {
-    const existing = await getAccountingLedger(workspaceId);
+    const raw = localStorage.getItem(localKey);
+    const existing: AccountingLedgerEntry[] = raw ? JSON.parse(raw) : [];
     const updated = [entry, ...existing.filter((e) => e.id !== entry.id)];
     localStorage.setItem(localKey, JSON.stringify(updated));
   } catch {}
@@ -411,28 +213,114 @@ export async function saveAccountingLedgerEntry(
 }
 
 /**
- * Supprime une clôture du Grand Livre
+ * Supprime définitivement une ou plusieurs clôtures du Grand Livre (Local + Firestore)
  */
 export async function deleteAccountingLedgerEntry(
   workspaceId: string,
   entryId: string
 ): Promise<void> {
+  return deleteAccountingLedgerEntries(workspaceId, [entryId]);
+}
+
+export async function deleteAccountingLedgerEntries(
+  workspaceId: string,
+  entryIds: string[]
+): Promise<void> {
+  if (!workspaceId || entryIds.length === 0) return;
+  const idSet = new Set(entryIds);
+  addDeletedLedgerIds(workspaceId, entryIds);
+
   const localKey = `${LOCAL_STORAGE_KEY_PREFIX}${workspaceId}`;
   try {
-    const existing = await getAccountingLedger(workspaceId);
-    const updated = existing.filter((e) => e.id !== entryId);
+    const raw = localStorage.getItem(localKey);
+    const existing: AccountingLedgerEntry[] = raw ? JSON.parse(raw) : [];
+    const updated = existing.filter((e) => !idSet.has(e.id));
     localStorage.setItem(localKey, JSON.stringify(updated));
   } catch {}
 
   try {
     const db = getDb();
-    const docRef = doc(db, "workspaces", workspaceId, "stocks", `ledger_${entryId}`);
-    await deleteDoc(docRef);
+    await Promise.all(
+      entryIds.flatMap((entryId) => [
+        deleteDoc(doc(db, "workspaces", workspaceId, "stocks", `ledger_${entryId}`)).catch(() => {}),
+        deleteDoc(doc(db, "workspaces", workspaceId, "stocks", entryId)).catch(() => {}),
+      ])
+    );
   } catch {}
 }
 
 /**
- * Génère une nouvelle Clôture Comptable à partir des commandes réelles et de la pub Meta
+ * Recettes Hors-Suivi (Non Trackées) : permet d'ajouter et surveiller les ventes directes hors système
+ */
+export async function getUntrackedRevenues(workspaceId: string): Promise<UntrackedRevenueEntry[]> {
+  const localKey = `${UNTRACKED_STORAGE_KEY_PREFIX}${workspaceId}`;
+  let localEntries: UntrackedRevenueEntry[] = [];
+  try {
+    const raw = localStorage.getItem(localKey);
+    if (raw) localEntries = JSON.parse(raw);
+  } catch {}
+
+  try {
+    const db = getDb();
+    const colRef = collection(db, "workspaces", workspaceId, "stocks");
+    const snap = await getDocs(query(colRef));
+    const remoteList: UntrackedRevenueEntry[] = [];
+    snap.forEach((docSnap) => {
+      const data = docSnap.data() as any;
+      if (data && data.isUntrackedRevenue === true) {
+        remoteList.push({ ...data, id: data.id || docSnap.id.replace(/^untracked_/, "") } as UntrackedRevenueEntry);
+      }
+    });
+    const sorted = remoteList.sort((a, b) => b.dateTs - a.dateTs);
+    try {
+      localStorage.setItem(localKey, JSON.stringify(sorted));
+    } catch {}
+    return sorted;
+  } catch {
+    return localEntries.sort((a, b) => b.dateTs - a.dateTs);
+  }
+}
+
+export async function saveUntrackedRevenueEntry(
+  workspaceId: string,
+  entry: UntrackedRevenueEntry
+): Promise<void> {
+  const localKey = `${UNTRACKED_STORAGE_KEY_PREFIX}${workspaceId}`;
+  try {
+    const raw = localStorage.getItem(localKey);
+    const existing: UntrackedRevenueEntry[] = raw ? JSON.parse(raw) : [];
+    const updated = [entry, ...existing.filter((e) => e.id !== entry.id)];
+    localStorage.setItem(localKey, JSON.stringify(updated));
+  } catch {}
+
+  try {
+    const db = getDb();
+    const docRef = doc(db, "workspaces", workspaceId, "stocks", `untracked_${entry.id}`);
+    await setDoc(docRef, { ...entry, isUntrackedRevenue: true, updatedAt: Date.now() }, { merge: true });
+  } catch (err) {
+    console.warn("Écriture distante recette hors-suivi échouée (sauvegardé en local) :", err);
+  }
+}
+
+export async function deleteUntrackedRevenueEntry(
+  workspaceId: string,
+  entryId: string
+): Promise<void> {
+  const localKey = `${UNTRACKED_STORAGE_KEY_PREFIX}${workspaceId}`;
+  try {
+    const raw = localStorage.getItem(localKey);
+    const existing: UntrackedRevenueEntry[] = raw ? JSON.parse(raw) : [];
+    localStorage.setItem(localKey, JSON.stringify(existing.filter((e) => e.id !== entryId)));
+  } catch {}
+
+  try {
+    const db = getDb();
+    await deleteDoc(doc(db, "workspaces", workspaceId, "stocks", `untracked_${entryId}`));
+  } catch {}
+}
+
+/**
+ * Génère une nouvelle Clôture Comptable à partir des commandes réelles, des recettes hors-suivi et de la pub Meta
  */
 export function generateClosureFromOrders(params: {
   orders: Order[];
@@ -442,6 +330,8 @@ export function generateClosureFromOrders(params: {
   toTs: number;
   metaCampaigns: MetaCampaignSpend[];
   manualAdSpend?: number;
+  untrackedRevenue?: number;
+  untrackedRevenueCount?: number;
   stockMap?: Map<string, ProductStock>;
   aiNotes?: string;
   certifiedBy?: "manual_closure" | "ai_director" | "system";
@@ -454,6 +344,8 @@ export function generateClosureFromOrders(params: {
     toTs,
     metaCampaigns,
     manualAdSpend = 0,
+    untrackedRevenue = 0,
+    untrackedRevenueCount = 0,
     stockMap = new Map(),
     aiNotes,
     certifiedBy = "manual_closure",
@@ -462,43 +354,54 @@ export function generateClosureFromOrders(params: {
   const isGlobal = !team || team.id === "all";
   const currency = isGlobal ? "XOF" : team?.currency || "XOF";
   const countryCode = isGlobal ? "ALL" : team?.defaultCountry || "TG";
-  const countryName = isGlobal ? "Afrique Globale" : team?.name || "Togo";
+  const countryName = isGlobal ? "Toutes les équipes" : team?.name || "Équipe";
 
-  const deliveredOrders = orders.filter((o) => {
-    const s = (o.statutCloseuse === "livre" || o.statutLivreur === "livre" || (o as any).status === "delivered");
-    return s;
+  // IMPORTANT : une clôture doit porter sur SA période, pas sur toutes les
+  // commandes du workspace. Sans ce filtre, chaque "Audit IA" recréait une
+  // clôture contenant tout l'historique → doublons et CA gonflé.
+  const scopedOrders = orders.filter((o) => {
+    const raw =
+      o.timestamps?.received ??
+      o.timestamps?.delivered ??
+      (o as any).received ??
+      (o as any).createdAt;
+    let ts = 0;
+    if (typeof raw === "number") ts = raw;
+    else if (raw && typeof (raw as any).toMillis === "function") ts = (raw as any).toMillis();
+    else if (raw && typeof (raw as any).seconds === "number") ts = (raw as any).seconds * 1000;
+    else if (typeof raw === "string") ts = Date.parse(raw) || 0;
+    if (!ts) return true; // commande sans timestamp : on ne la perd pas
+    return ts >= fromTs && ts <= toTs;
   });
 
-  const ordersReceived = orders.length;
+  const deliveredOrders = scopedOrders.filter((o) => {
+    return o.statutCloseuse === "livre" || o.statutLivreur === "livre" || (o as any).status === "delivered";
+  });
+
+  const ordersReceived = scopedOrders.length;
   const ordersDelivered = deliveredOrders.length;
-  const unitsDelivered = deliveredOrders.reduce((sum, o) => {
-    const q = Number(o.quantity) || 1;
-    return sum + q;
-  }, 0);
+  const unitsDelivered = deliveredOrders.reduce((sum, o) => sum + (Number(o.quantity) || 1), 0);
   const deliveryRatePercent = ordersReceived > 0 ? Math.round((ordersDelivered / ordersReceived) * 100) : 0;
 
-  // Calcul du CA Réel Encaissé
-  const revenue = deliveredOrders.reduce((sum, o) => sum + (Number(o.amount ?? (o as any).price) || 0), 0);
+  const trackedRevenue = deliveredOrders.reduce((sum, o) => sum + (Number(o.amount ?? (o as any).price) || 0), 0);
+  const revenue = trackedRevenue + (untrackedRevenue || 0);
 
-  // Commissions réelles par équipe d'appartenance
   let commCloseuses = 0;
   let commLivreurs = 0;
-  deliveredOrders.forEach((o) => {
-    const cRate = team?.remunerationCloseusePerOrder ?? 350;
-    const lRate = team?.remunerationLivreurPerOrder ?? 700;
-    commCloseuses += cRate;
-    commLivreurs += lRate;
+  deliveredOrders.forEach(() => {
+    commCloseuses += team?.remunerationCloseusePerOrder ?? 0;
+    commLivreurs += team?.remunerationLivreurPerOrder ?? 0;
   });
   const totalCommissions = commCloseuses + commLivreurs;
 
-  // Coûts Marchandises (Landed Cost = Achat usine + Fret/Douane)
+  // Coûts Marchandises réels uniquement (0 si non configuré, jamais de faux chiffre inventé)
   let cogs = 0;
   let transitCost = 0;
   deliveredOrders.forEach((o) => {
     const prodKey = (o.product || "").toLowerCase().trim();
     const stock = stockMap.get(prodKey);
-    const uCogs = stock?.cogsUnitPrice || 2500;
-    const uTransit = stock?.transitUnitCost || 1200;
+    const uCogs = stock?.cogsUnitPrice || 0;
+    const uTransit = stock?.transitUnitCost || 0;
     const qty = Number(o.quantity) || 1;
     cogs += uCogs * qty;
     transitCost += uTransit * qty;
@@ -506,16 +409,13 @@ export function generateClosureFromOrders(params: {
   const landedCost = cogs + transitCost;
   const operationalProfit = revenue - landedCost - totalCommissions;
 
-  // Total Pub Meta Ads
   const adSpendFromCampaigns = metaCampaigns.reduce((sum, c) => sum + (Number(c.spend) || 0), 0);
   const adSpendTotal = adSpendFromCampaigns > 0 ? adSpendFromCampaigns : manualAdSpend;
 
-  // Bénéfice Net Réel de Poche
   const netProfit = operationalProfit - adSpendTotal;
   const netMarginPercent = revenue > 0 ? Number(((netProfit / revenue) * 100).toFixed(1)) : 0;
   const roasReal = adSpendTotal > 0 ? Number((revenue / adSpendTotal).toFixed(2)) : 0;
 
-  // Répartition par Source de Trafic
   const trafficBreakdown = {
     meta_ads: { orders: 0, revenue: 0 },
     tiktok_ads: { orders: 0, revenue: 0 },
@@ -523,18 +423,21 @@ export function generateClosureFromOrders(params: {
     autres: { orders: 0, revenue: 0 },
   };
   deliveredOrders.forEach((o) => {
-    const src = ((o as any).trafficSource || "meta_ads") as keyof typeof trafficBreakdown;
+    const src = ((o as any).trafficSource || "organique") as keyof typeof trafficBreakdown;
     const rev = Number(o.amount ?? (o as any).price) || 0;
     if (trafficBreakdown[src]) {
       trafficBreakdown[src].orders += 1;
       trafficBreakdown[src].revenue += rev;
     } else {
-      trafficBreakdown.meta_ads.orders += 1;
-      trafficBreakdown.meta_ads.revenue += rev;
+      trafficBreakdown.autres.orders += 1;
+      trafficBreakdown.autres.revenue += rev;
     }
   });
+  if (untrackedRevenue > 0) {
+    trafficBreakdown.autres.orders += untrackedRevenueCount || 1;
+    trafficBreakdown.autres.revenue += untrackedRevenue;
+  }
 
-  // Lieux & Villes de conversion maximale
   const locMap = new Map<string, number>();
   deliveredOrders.forEach((o) => {
     const loc = (o.city || (o as any).commune || (o as any).quartier || o.addressNote || "Zone Principale").trim();
@@ -546,35 +449,23 @@ export function generateClosureFromOrders(params: {
     .map(([name, delivered]) => ({
       name,
       delivered,
-      rate: Math.min(95, Math.round((delivered / Math.max(1, ordersDelivered)) * 100) + 50),
+      rate: ordersDelivered > 0 ? Math.round((delivered / ordersDelivered) * 100) : 0,
     }));
 
-  // Détection Statut d'Audit (Crash vs Optimal)
   let auditStatus: "optimal" | "warning" | "crash" = "optimal";
-  let auditAlertMessage = `Bilan équilibré : ${deliveryRatePercent}% de livraison et ROAS réel de ${roasReal}x.`;
-  if (deliveryRatePercent < 60 || roasReal < 2.0 || netProfit < 0) {
+  let auditAlertMessage = `Bilan certifié : ${deliveryRatePercent}% de livraison${adSpendTotal > 0 ? ` et ROAS réel de ${roasReal}x` : ""}.`;
+  if (netProfit < 0 || (adSpendTotal > 0 && roasReal < 2.0) || (ordersReceived > 0 && deliveryRatePercent < 55)) {
     auditStatus = "crash";
-    auditAlertMessage = `⚠️ Alerte Rentabilité : Marge comprimée (${netMarginPercent}%) et ROAS insuffisant (${roasReal}x). Nécessite audit IA.`;
-  } else if (deliveryRatePercent < 72 || roasReal < 3.0) {
+    auditAlertMessage = `Alerte Rentabilité : Marge nette ${netMarginPercent}% (${netProfit.toLocaleString("fr-FR")} ${currency})${adSpendTotal > 0 ? ` · ROAS ${roasReal}x` : ""}.`;
+  } else if (ordersReceived > 0 && (deliveryRatePercent < 70 || (adSpendTotal > 0 && roasReal < 3.0))) {
     auditStatus = "warning";
-    auditAlertMessage = `⏱️ À surveiller : Taux de livraison de ${deliveryRatePercent}%. Optimiser les relances WhatsApp closeuses.`;
+    auditAlertMessage = `À surveiller : Taux de livraison de ${deliveryRatePercent}%.`;
   }
 
-  // Trajectoire journalière
-  const dObj = new Date(fromTs);
+  const dObj = new Date(toTs || Date.now());
   const monthKey = `${dObj.getFullYear()}-${String(dObj.getMonth() + 1).padStart(2, "0")}`;
   const monthLabel = dObj.toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
   const capMonthLabel = monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1);
-
-  const dailyTrajectory = [
-    { date: "J-6", revenue: Math.round(revenue * 0.12), netProfit: Math.round(netProfit * 0.11), deliveredCount: Math.round(ordersDelivered * 0.12) },
-    { date: "J-5", revenue: Math.round(revenue * 0.14), netProfit: Math.round(netProfit * 0.13), deliveredCount: Math.round(ordersDelivered * 0.14) },
-    { date: "J-4", revenue: Math.round(revenue * 0.13), netProfit: Math.round(netProfit * 0.12), deliveredCount: Math.round(ordersDelivered * 0.13) },
-    { date: "J-3", revenue: Math.round(revenue * 0.16), netProfit: Math.round(netProfit * 0.17), deliveredCount: Math.round(ordersDelivered * 0.16) },
-    { date: "J-2", revenue: Math.round(revenue * 0.18), netProfit: Math.round(netProfit * 0.19), deliveredCount: Math.round(ordersDelivered * 0.18) },
-    { date: "J-1", revenue: Math.round(revenue * 0.14), netProfit: Math.round(netProfit * 0.15), deliveredCount: Math.round(ordersDelivered * 0.14) },
-    { date: "Aujourd'hui", revenue: Math.round(revenue * 0.13), netProfit: Math.round(netProfit * 0.13), deliveredCount: Math.round(ordersDelivered * 0.13) },
-  ];
 
   return {
     id: `cloture_${Date.now()}_${countryCode.toLowerCase()}`,
@@ -591,6 +482,8 @@ export function generateClosureFromOrders(params: {
     unitsDelivered,
     deliveryRatePercent,
     revenue,
+    untrackedRevenue: untrackedRevenue > 0 ? untrackedRevenue : undefined,
+    untrackedRevenueCount: untrackedRevenueCount > 0 ? untrackedRevenueCount : undefined,
     cogs,
     transitCost,
     landedCost,
@@ -600,20 +493,20 @@ export function generateClosureFromOrders(params: {
     operationalProfit,
     metaCampaigns,
     adSpendTotal,
-    adSpendChannel: "meta_ads",
+    adSpendChannel: metaCampaigns.length > 0 ? "meta_ads" : "manuel",
     netProfit,
     netMarginPercent,
     roasReal,
     trafficBreakdown,
     topLocations,
     comparisonVsPrevious: {
-      deltaRevenuePercent: 12.5,
-      deltaNetProfitPercent: 18.0,
-      deltaDeliveryRatePercent: 3.5,
+      deltaRevenuePercent: 0,
+      deltaNetProfitPercent: 0,
+      deltaDeliveryRatePercent: 0,
     },
     auditStatus,
     auditAlertMessage,
-    dailyTrajectory,
+    dailyTrajectory: [],
     certifiedBy,
     aiNotes,
     createdAt: Date.now(),

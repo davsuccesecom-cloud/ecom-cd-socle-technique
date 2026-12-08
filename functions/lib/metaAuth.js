@@ -36,12 +36,20 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.fetchMetaAdAccountsAndPixels = fetchMetaAdAccountsAndPixels;
 exports.setupMetaSystemUserAndPixel = setupMetaSystemUserAndPixel;
 exports.disconnectMetaCapiConfig = disconnectMetaCapiConfig;
+exports.getMetaAccessToken = getMetaAccessToken;
 exports.refreshMetaToken = refreshMetaToken;
 exports.renewAllExpiringMetaTokens = renewAllExpiringMetaTokens;
 const admin = __importStar(require("firebase-admin"));
 const GRAPH_API_VERSION = "v19.0";
-const FB_APP_ID = process.env.FB_APP_ID || "27919549707704174";
-const FB_APP_SECRET = process.env.FB_APP_SECRET || "6cc4953195a5abd90ed608b830895643";
+// Aucun secret en dur : les valeurs viennent uniquement de l'environnement
+// serveur (Firebase secrets / variables d'environnement Vercel).
+const FB_APP_ID = (process.env.FB_APP_ID || "").trim();
+const FB_APP_SECRET = (process.env.FB_APP_SECRET || "").trim();
+function requireFbAppCredentials() {
+    if (!FB_APP_ID || !FB_APP_SECRET) {
+        throw new Error("FB_APP_ID et FB_APP_SECRET doivent être configurés dans les variables d'environnement serveur.");
+    }
+}
 async function fetchMetaAdAccountsAndPixels(userAccessToken) {
     if (!userAccessToken) {
         throw new Error("Token d'accès utilisateur manquant.");
@@ -169,6 +177,7 @@ async function fetchMetaAdAccountsAndPixels(userAccessToken) {
     };
 }
 async function setupMetaSystemUserAndPixel(params) {
+    requireFbAppCredentials();
     const { workspaceId, teamId, userAccessToken, businessId, businessName, adAccountId, adAccountName, pixelId, pixelName, currency = "XOF", connectedUserName, } = params;
     if (!workspaceId || !teamId || !userAccessToken || !adAccountId || !pixelId) {
         throw new Error("Paramètres requis manquants pour la configuration Meta.");
@@ -308,7 +317,8 @@ async function setupMetaSystemUserAndPixel(params) {
     const metaCapiConfig = {
         enabled: true,
         pixelId: pixelId.trim(),
-        accessToken: "", // Supprimé du document principal d'équipe pour étanchéité sécurité
+        // Aucun jeton dans le document lisible par les employés : uniquement dans
+        // teams/{teamId}/secrets/metaCapi, réservé aux Cloud Functions/admin.
         hasAccessToken: true,
         currency: (currency || "XOF").toUpperCase(),
         adAccountId,
@@ -322,17 +332,20 @@ async function setupMetaSystemUserAndPixel(params) {
         connectedAt: Date.now(),
         connectedUserName: connectedUserName || "",
     };
-    await teamRef.update({ metaCapiConfig });
+    await teamRef.update({
+        metaCapiConfig,
+        // Nettoie aussi les anciennes configurations qui stockaient encore le jeton
+        // dans le document team lisible par tout le workspace.
+        "metaCapiConfig.accessToken": admin.firestore.FieldValue.delete(),
+    });
     return {
         success: true,
         isSystemUser,
         message: isSystemUser
             ? "✓ Connecté avec succès ! Jeton permanent (Système Utilisateur) actif et sécurisé."
             : "✓ Connecté avec succès ! Jeton sécurisé 60 jours actif.",
-        metaCapiConfig: {
-            ...metaCapiConfig,
-            accessToken: finalAccessToken.trim(), // Renvoyé uniquement à l'admin qui effectue la connexion
-        },
+        // Le jeton n'est jamais renvoyé au navigateur : il reste côté serveur.
+        metaCapiConfig,
     };
 }
 async function disconnectMetaCapiConfig(workspaceId, teamId) {
@@ -347,7 +360,7 @@ async function disconnectMetaCapiConfig(workspaceId, teamId) {
         .doc(teamId);
     await teamRef.update({
         "metaCapiConfig.enabled": false,
-        "metaCapiConfig.accessToken": "",
+        "metaCapiConfig.accessToken": admin.firestore.FieldValue.delete(),
         "metaCapiConfig.hasAccessToken": false,
     });
     // Suppression du jeton secret
@@ -355,9 +368,29 @@ async function disconnectMetaCapiConfig(workspaceId, teamId) {
     return { success: true, message: "Meta CAPI désactivé avec succès." };
 }
 /**
+ * Lit le jeton Meta uniquement depuis la sous-collection secrète. À utiliser
+ * par tous les traitements serveur (CAPI, Shopify, Azify) : le document team
+ * ne doit plus jamais contenir de jeton lisible par les employés.
+ */
+async function getMetaAccessToken(workspaceId, teamId) {
+    if (!workspaceId || !teamId)
+        return "";
+    const db = admin.firestore();
+    const sec = await db
+        .collection("workspaces")
+        .doc(workspaceId)
+        .collection("teams")
+        .doc(teamId)
+        .collection("secrets")
+        .doc("metaCapi")
+        .get();
+    return String(sec.data()?.accessToken || "").trim();
+}
+/**
  * Renouvelle un jeton utilisateur Meta longue durée (60 jours) auprès de Meta Graph API.
  */
 async function refreshMetaToken(currentToken) {
+    requireFbAppCredentials();
     if (!currentToken) {
         return { success: false, error: "Token actuel manquant." };
     }

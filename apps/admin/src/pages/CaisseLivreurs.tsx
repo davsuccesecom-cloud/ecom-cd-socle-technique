@@ -120,8 +120,13 @@ export default function CaisseLivreurs({
         .reduce((s, e) => s + (e.amount || 0), 0);
 
       const netAttenduCaisse = Math.max(0, encaisseTerrain - deductionsCaisse);
-      const resteAVerser = Math.max(0, netAttenduCaisse - totalRemitted);
-      const isSettled = resteAVerser === 0;
+      // Solde SIGNÉ : un versement supérieur au cash attendu est une avance /
+      // un trop-versé. Il ne doit jamais être écrasé à 0, sinon l'écart
+      // disparaît et le livreur apparaît "soldé" à tort.
+      const soldeCaisse = netAttenduCaisse - totalRemitted;
+      const resteAVerser = soldeCaisse;
+      const isOverpaid = soldeCaisse < -0.5;
+      const isSettled = Math.abs(soldeCaisse) <= 0.5;
 
       return {
         livreur,
@@ -132,6 +137,7 @@ export default function CaisseLivreurs({
         netAttenduCaisse,
         totalRemitted,
         resteAVerser,
+        isOverpaid,
         isSettled,
         entries: myEntries,
       };
@@ -139,7 +145,7 @@ export default function CaisseLivreurs({
   }, [livreurs, deliveredOrders, entries]);
 
   const displayedSummaries = useMemo(() => {
-    if (filterStatus === "pending") return livreurSummaries.filter((s) => !s.isSettled);
+    if (filterStatus === "pending") return livreurSummaries.filter((s) => s.resteAVerser > 0.5);
     if (filterStatus === "settled") return livreurSummaries.filter((s) => s.isSettled);
     return livreurSummaries;
   }, [livreurSummaries, filterStatus]);
@@ -162,6 +168,14 @@ export default function CaisseLivreurs({
     mode: "remittance" | "deduction",
     defaultAmount: number
   ) => {
+    // Empêche les actions répétitives : si le solde est déjà réglé (ou en
+    // avance), on ne propose plus d'encaisser un nouveau versement.
+    if (mode === "remittance" && defaultAmount <= 0.5) {
+      setError(
+        "Aucun solde à encaisser pour ce livreur : la caisse est déjà soldée ou en avance. Utilisez « Noter un imprévu » si nécessaire."
+      );
+      return;
+    }
     setModalState({ livreur, mode, defaultAmount });
     setAmountInput(defaultAmount > 0 ? String(defaultAmount) : "");
     setImpactInput("caisse");
@@ -181,6 +195,33 @@ export default function CaisseLivreurs({
       setError("La note justificative est obligatoire pour tracer cette opération.");
       setConfirmSubmit(false);
       return;
+    }
+
+    // Garde-fou serveur/client : même si l'UI est obsolète ou si deux admins
+    // cliquent en même temps, on refuse un versement s'il n'y a plus de solde.
+    if (modalState.mode === "remittance") {
+      const mine = deliveredOrders.filter((o) => o.livreurId === modalState.livreur.id);
+      const expected = mine.reduce((s, o) => s + (o.amount || 0), 0);
+      const myEntries = entries.filter((e) => e.livreurId === modalState.livreur.id);
+      const deductions = myEntries
+        .filter((e) => e.type === "deduction" && e.impact === "caisse")
+        .reduce((s, e) => s + (e.amount || 0), 0);
+      const remitted = myEntries
+        .filter((e) => e.type === "remittance")
+        .reduce((s, e) => s + (e.amount || 0), 0);
+      const balance = expected - deductions - remitted;
+      if (balance <= 0.5) {
+        setError("Aucun solde à encaisser : la caisse est déjà soldée ou en avance.");
+        setConfirmSubmit(false);
+        return;
+      }
+      if (numericAmount > balance + 0.5) {
+        setError(
+          `Le montant dépasse le solde attendu (${balance.toLocaleString("fr-FR")} ${currency}). Corrigez le montant ou notez un imprévu.`
+        );
+        setConfirmSubmit(false);
+        return;
+      }
     }
 
     setBusy(true);
@@ -318,18 +359,28 @@ export default function CaisseLivreurs({
         </div>
 
         <div className="rounded-2xl border border-surface-border bg-surface-raised p-4 shadow-xs">
-          <span className="truncate text-xs font-semibold text-slate-400">Solde restant à verser</span>
-          <div className="mt-2 text-xl font-bold tracking-tight tabular-nums text-slate-100 sm:text-2xl">
+          <span className="truncate text-xs font-semibold text-slate-400">
+            {globalTotals.reste < 0 ? "Avance / trop-versé" : "Solde restant à verser"}
+          </span>
+          <div className="mt-2 text-xl font-bold tracking-tight tabular-nums sm:text-2xl">
             {globalTotals.reste > 0 ? (
               <span className="text-rose-400/95 font-semibold">
                 {globalTotals.reste.toLocaleString("fr-FR")}
               </span>
+            ) : globalTotals.reste < 0 ? (
+              <span className="text-emerald-400/95 font-semibold">
+                +{Math.abs(globalTotals.reste).toLocaleString("fr-FR")}
+              </span>
             ) : (
-              "0"
+              <span className="text-slate-100">0</span>
             )}{" "}
             <span className="text-xs font-normal text-slate-400">{currency}</span>
           </div>
-          <p className="mt-1 text-[11px] text-slate-500">Espèces en attente d'encaissement</p>
+          <p className="mt-1 text-[11px] text-slate-500">
+            {globalTotals.reste < 0
+              ? "Les livreurs ont versé plus que le cash collecté"
+              : "Espèces en attente d'encaissement"}
+          </p>
         </div>
       </div>
 
@@ -369,7 +420,7 @@ export default function CaisseLivreurs({
             >
               <span>À verser</span>
               <span className="rounded-full bg-amber-500/30 px-1.5 py-0.2 text-[10px] font-bold text-amber-200">
-                {livreurSummaries.filter((s) => !s.isSettled).length}
+                {livreurSummaries.filter((s) => s.resteAVerser > 0.5).length}
               </span>
             </button>
             <button
@@ -449,7 +500,15 @@ export default function CaisseLivreurs({
                         {s.totalRemitted.toLocaleString("fr-FR")} {currency}
                       </td>
                       <td className="px-4 py-3">
-                        {s.isSettled ? (
+                        {s.isOverpaid ? (
+                          <span
+                            className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/20 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium tabular-nums text-sky-400"
+                            title="Le livreur a versé plus que le cash attendu : vérifier un doublon de versement ou une avance."
+                          >
+                            <Wallet className="h-3 w-3" />
+                            Avance {Math.abs(s.resteAVerser).toLocaleString("fr-FR")} {currency}
+                          </span>
+                        ) : s.isSettled ? (
                           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-400">
                             <CheckCircle2 className="h-3 w-3" />
                             Soldé
@@ -478,14 +537,20 @@ export default function CaisseLivreurs({
                           >
                             Noter un imprévu
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => openModal(s.livreur, "remittance", s.resteAVerser)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-brand px-3 py-1 text-xs font-medium text-white shadow-xs transition-all hover:bg-brand-hover active:scale-[0.98]"
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                            Encaisser versement
-                          </button>
+                          {s.isSettled || s.isOverpaid || s.resteAVerser <= 0 ? (
+                            <span className="rounded-lg border border-surface-border px-2.5 py-1 text-xs text-slate-500">
+                              Aucun versement attendu
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openModal(s.livreur, "remittance", s.resteAVerser)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-brand px-3 py-1 text-xs font-medium text-white shadow-xs transition-all hover:bg-brand-hover active:scale-[0.98]"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              Encaisser versement
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -503,7 +568,12 @@ export default function CaisseLivreurs({
                       <p className="font-semibold text-slate-100">{s.livreur.name}</p>
                       <p className="text-xs text-slate-500">{s.livreur.phone || "Sans numéro"}</p>
                     </div>
-                    {s.isSettled ? (
+                    {s.isOverpaid ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/20 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-400 tabular-nums">
+                        <Wallet className="h-3 w-3" />
+                        Avance {Math.abs(s.resteAVerser).toLocaleString("fr-FR")}
+                      </span>
+                    ) : s.isSettled ? (
                       <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-400">
                         <CheckCircle2 className="h-3 w-3" />
                         Soldé
@@ -546,13 +616,19 @@ export default function CaisseLivreurs({
                     >
                       Noter imprévu
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => openModal(s.livreur, "remittance", s.resteAVerser)}
-                      className="rounded-lg bg-brand px-3 py-1 text-xs font-medium text-white"
-                    >
-                      Encaisser
-                    </button>
+                    {s.isSettled || s.isOverpaid || s.resteAVerser <= 0 ? (
+                      <span className="rounded-lg border border-surface-border px-2.5 py-1 text-xs text-slate-500">
+                        Aucun versement attendu
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openModal(s.livreur, "remittance", s.resteAVerser)}
+                        className="rounded-lg bg-brand px-3 py-1 text-xs font-medium text-white"
+                      >
+                        Encaisser
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}

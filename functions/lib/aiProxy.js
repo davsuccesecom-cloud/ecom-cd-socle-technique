@@ -16,7 +16,7 @@ function requireAdminAuth(request) {
     return workspaceId;
 }
 /**
- * Proxy IA sécurisé côté serveur — fournisseur : Groq.
+ * Proxy IA sécurisé côté serveur — fournisseur : DeepSeek.
  *
  * La clé vit dans l'environnement de la fonction (functions/.env, non versionné) :
  * elle n'est jamais exposée au navigateur.
@@ -25,8 +25,11 @@ function requireAdminAuth(request) {
 exports.aiChatProxy = (0, https_1.onCall)({ timeoutSeconds: 120, memory: "256MiB" }, async (request) => {
     requireAdminAuth(request);
     try {
-        const { messages = [], temperature, maxTokens } = request.data || {};
+        const { messages = [], temperature, maxTokens, provider } = request.data || {};
+        // Allowlist stricte : le client ne peut pas choisir un provider inconnu.
+        const requestedProvider = typeof provider === "string" && (0, aiGateway_1.getProvider)(provider) ? provider : undefined;
         const result = await (0, aiGateway_1.chatCompletion)({
+            provider: requestedProvider,
             temperature: typeof temperature === "number" ? temperature : undefined,
             maxTokens: typeof maxTokens === "number" ? maxTokens : undefined,
             messages: (Array.isArray(messages) ? messages : []),

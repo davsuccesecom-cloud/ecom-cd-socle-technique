@@ -204,7 +204,7 @@ export default function MetaCapiConnector({ workspaceId, team, allTeams = [], on
 
   // Manual fallback state
   const [manualPixelId, setManualPixelId] = useState(team.metaCapiConfig?.pixelId || "");
-  const [manualToken, setManualToken] = useState(team.metaCapiConfig?.accessToken || "");
+  const [manualToken, setManualToken] = useState("");
 
   // Sync state whenever team changes (per-team isolation)
   useEffect(() => {
@@ -218,7 +218,7 @@ export default function MetaCapiConnector({ workspaceId, team, allTeams = [], on
     })();
     setTestCode(team.metaCapiConfig?.testEventCode || storedCode);
     setManualPixelId(team.metaCapiConfig?.pixelId || "");
-    setManualToken(team.metaCapiConfig?.accessToken || "");
+    setManualToken("");
     setBridgeSession(null);
     try {
       const saved = localStorage.getItem(`meta_capi_test_${team.id}`);
@@ -393,7 +393,7 @@ export default function MetaCapiConnector({ workspaceId, team, allTeams = [], on
       t.id !== team.id &&
       t.metaCapiConfig?.enabled &&
       t.metaCapiConfig?.pixelId &&
-      t.metaCapiConfig?.accessToken &&
+      t.metaCapiConfig?.hasAccessToken &&
       t.metaCapiConfig.pixelId !== team.metaCapiConfig?.pixelId
   );
 
@@ -457,14 +457,17 @@ export default function MetaCapiConnector({ workspaceId, team, allTeams = [], on
 
   const handleReuseTeamPixel = async (sourceTeam: Team) => {
     const sourceCfg = sourceTeam.metaCapiConfig;
-    if (!sourceCfg || !sourceCfg.pixelId || !sourceCfg.accessToken) return;
+    if (!sourceCfg || !sourceCfg.pixelId || !sourceCfg.hasAccessToken) return;
     setSaving(true);
     setError(null);
     setSuccessMsg(null);
     try {
       const db = getDb();
+      // Ne recopie jamais un éventuel ancien jeton présent dans le document.
+      const publicSourceCfg = { ...(sourceCfg as unknown as Record<string, unknown>) };
+      delete publicSourceCfg.accessToken;
       const sharedConfig: MetaCapiConfig = {
-        ...sourceCfg,
+        ...(publicSourceCfg as unknown as MetaCapiConfig),
         enabled: true,
         currency: team.currency || sourceCfg.currency || "XOF",
         connectedAt: Date.now(),
@@ -530,7 +533,8 @@ export default function MetaCapiConnector({ workspaceId, team, allTeams = [], on
   const handleTestConnection = async () => {
     // Si on est dans le panneau de sélection Facebook, tester le pixel sélectionné en priorité
     const pId = (fbUser ? selectedPixelId : null) || selectedPixelId || team.metaCapiConfig?.pixelId || manualPixelId;
-    const token = userToken || team.metaCapiConfig?.accessToken || manualToken;
+    // Si aucun jeton n'est saisi, le serveur utilisera le secret Meta de l'équipe.
+    const token = userToken || manualToken;
 
     if (!pId && !team.metaCapiConfig?.pixelId) {
       setTestResult({ success: false, message: "Aucun pixel sélectionné à tester." });
@@ -614,20 +618,28 @@ export default function MetaCapiConnector({ workspaceId, team, allTeams = [], on
     setError(null);
     setSuccessMsg(null);
     try {
-      const db = getDb();
-      const newConfig: MetaCapiConfig = {
-        enabled: true,
+      const functions = getFunctions();
+      const connectFn = httpsCallable<
+        {
+          teamId: string;
+          pixelId: string;
+          accessToken: string;
+          currency?: string;
+          testEventCode?: string;
+        },
+        { success: boolean; metaCapiConfig: MetaCapiConfig }
+      >(functions, "connectMetaManual");
+
+      const res = await connectFn({
+        teamId: team.id,
         pixelId: manualPixelId.trim(),
         accessToken: manualToken.trim(),
         currency: currency.trim() || "XOF",
         testEventCode: testCode.trim() || undefined,
-        connectedAt: Date.now(),
-        connectedUserName: "Jeton permanent / Manuel",
-        pixelName: `Pixel ${manualPixelId.trim()}`,
-      };
-      await updateDoc(doc(db, "workspaces", workspaceId, "teams", team.id), {
-        metaCapiConfig: newConfig,
       });
+
+      const newConfig = res.data.metaCapiConfig;
+      setManualToken("");
       setSuccessMsg(`✓ Pixel Meta « ${newConfig.pixelId} » activé et enregistré avec succès pour l'équipe ${team.name} !`);
       if (onConfigSaved) {
         onConfigSaved(newConfig);
@@ -654,7 +666,7 @@ export default function MetaCapiConnector({ workspaceId, team, allTeams = [], on
         onConfigSaved({
           enabled: false,
           pixelId: "",
-          accessToken: "",
+          hasAccessToken: false,
         });
       }
     } catch (err: any) {

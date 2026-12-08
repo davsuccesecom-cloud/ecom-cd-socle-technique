@@ -45,9 +45,7 @@ import {
 import { splitMessage, type ChartSpec } from "../lib/aiChart";
 import ProChart from "../components/ProChart";
 import { fetchDailyStats } from "../lib/dailyStatsSeries";
-import ExportMenu from "../components/ExportMenu";
 import MarketSelector from "../components/MarketSelector";
-import { makeKpis, type BilanReport, type BilanEmployee, type BilanProduct, type BilanDay } from "../lib/bilan/types";
 import { formatFirebaseError } from "../lib/firebaseErrors";
 
 const SUGGESTIONS = [
@@ -438,23 +436,35 @@ export default function AiAssistant({
   const handleRegisterAiAuditInLedger = async (msg: AiChatMessage) => {
     try {
       const pLabel = `Audit IA (${team?.name || "Afrique Globale"}) · ${new Date(msg.timestamp).toLocaleDateString("fr-FR")}`;
+      const realAdSpend = (context.productsFinancial || []).reduce(
+        (sum, p) => sum + (Number(p.metaAdSpend) || 0),
+        0
+      );
+      const fromTs = Date.now() - 7 * 86400000;
+      const toTs = Date.now();
       const entry = generateClosureFromOrders({
         orders,
         team,
         periodLabel: pLabel,
-        fromTs: Date.now() - 7 * 86400000,
-        toTs: Date.now(),
-        metaCampaigns: [
-          {
-            id: `ai_camp_${Date.now()}`,
-            name: `Campagnes Meta Ads (${team?.name || "Afrique"})`,
-            spend: Math.round((context.revenue || 1000000) * 0.18),
-          },
-        ],
-        manualAdSpend: Math.round((context.revenue || 1000000) * 0.18),
+        fromTs,
+        toTs,
+        metaCampaigns: realAdSpend > 0
+          ? [
+              {
+                id: `ai_camp_${Date.now()}`,
+                name: `Campagnes liées (${team?.name || "Équipe"})`,
+                spend: realAdSpend,
+              },
+            ]
+          : [],
+        manualAdSpend: realAdSpend,
         aiNotes: msg.content.slice(0, 350) + "...",
         certifiedBy: "ai_director",
       });
+      // Clé stable par équipe + période : ré-enregistrer le même audit met à
+      // jour la clôture au lieu de créer un doublon (setDoc merge sur le même id).
+      const dayKey = (ts: number) => new Date(ts).toISOString().slice(0, 10);
+      entry.id = `cloture_ai_${team?.id || "all"}_${dayKey(fromTs)}_${dayKey(toTs)}`;
       await saveAccountingLedgerEntry(workspaceId, entry);
       setRegisteredLedgerMap((prev) => ({ ...prev, [msg.id]: true }));
     } catch (err) {
@@ -1192,7 +1202,9 @@ export default function AiAssistant({
           (c) => c.sourcePlatform === "azify" || c.azifyStoreId || c.azifyStoreSlug
         );
         const unroutedOrders = orders.filter((o) => !o.teamId || o.teamId === "unrouted");
-        const count = azifyStores.length > 0 ? azifyStores.length : 1;
+        // Aucune boutique inventée : si Azify n'est pas connecté, on transmet 0
+        // et l'IA doit dire "Donnée non disponible" plutôt que simuler un flux.
+        const count = azifyStores.length;
         const storesSummary = azifyStores.length
           ? azifyStores
               .map(
@@ -1200,7 +1212,7 @@ export default function AiAssistant({
                   `${s.shopName || s.azifyStoreSlug || "Boutique Azify"} (${s.defaultCountry || team?.defaultCountry || "Togo"})`
               )
               .join(", ")
-          : `Boutique WariTrack Store (${team?.name || "Marché Actif"}) — Connectée via Azify PWA Studio, Pixel Meta/TikTok synchronisés`;
+          : "Aucune boutique Azify connectée";
         return {
           connectedStoresCount: count,
           unroutedOrdersCount: unroutedOrders.length,
@@ -1259,21 +1271,21 @@ export default function AiAssistant({
               (s.productName && s.productName.toLowerCase().includes(key))
           );
 
-          const cogsUnitPrice = stockDoc?.cogsUnitPrice || 2500;
-          const transitTotalCost = (stockDoc as any)?.transitTotalCost || 120000;
-          const transitQuantity = (stockDoc as any)?.transitQuantity || 50;
+          const cogsUnitPrice = stockDoc?.cogsUnitPrice || 0;
+          const transitTotalCost = (stockDoc as any)?.transitTotalCost || 0;
+          const transitQuantity = (stockDoc as any)?.transitQuantity || 1;
           const transitUnitCost =
             stockDoc?.transitUnitCost || Math.round(transitTotalCost / Math.max(1, transitQuantity));
           const landedCost = cogsUnitPrice + transitUnitCost;
 
-          const commCloseuse = team?.remunerationCloseusePerOrder ?? 350;
-          const commLivreur = team?.remunerationLivreurPerOrder ?? 700;
+          const commCloseuse = team?.remunerationCloseusePerOrder ?? 0;
+          const commLivreur = team?.remunerationLivreurPerOrder ?? 0;
           const commTotal = commCloseuse + commLivreur;
 
           const sellingPriceAvg =
             stat.deliveredUnits > 0
               ? Math.round(stat.revenue / stat.deliveredUnits)
-              : (stockDoc?.sellingPriceAvg || 10000);
+              : (stockDoc?.sellingPriceAvg || 0);
           const netMarginPerUnit = sellingPriceAvg - landedCost - commTotal;
           const totalNetMargin = stat.deliveredUnits * netMarginPerUnit;
 
@@ -1282,7 +1294,7 @@ export default function AiAssistant({
           const reinvestment65 = Math.round(totalCashCollected * 0.65);
           const extraction35 = Math.round(totalCashCollected * 0.35);
 
-          const currentStock = stockDoc?.quantityOnHand ?? Math.max(0, 50 - stat.deliveredUnits);
+          const currentStock = stockDoc?.quantityOnHand ?? 0;
           const dailyVelocity = stat.deliveredUnits > 0 ? Number((stat.deliveredUnits / 7).toFixed(2)) : 0;
           const daysCovered =
             dailyVelocity > 0 ? Math.round(currentStock / dailyVelocity) : currentStock > 0 ? 999 : 0;
@@ -1329,15 +1341,13 @@ export default function AiAssistant({
 
         const availableLangsSet = new Set<string>();
         closeuses.forEach((c) => {
+          // Ne jamais supposer qu'une closeuse sans langues renseignées parle
+          // toutes les langues du pays : cela produisait une fausse couverture
+          // à 100 % et des recommandations de routage erronées.
           if (c.languages && c.languages.length) {
             c.languages.forEach((l) => availableLangsSet.add(l));
-          } else {
-            defaultCountryLanguages.forEach((l) => availableLangsSet.add(l));
           }
         });
-        if (availableLangsSet.size === 0) {
-          defaultCountryLanguages.forEach((l) => availableLangsSet.add(l));
-        }
         const availableLanguages = Array.from(availableLangsSet);
 
         const gapAlerts: string[] = [];
@@ -1462,19 +1472,8 @@ export default function AiAssistant({
       }
 
       const history = messages
-        .filter((m) => {
-          if (m.sender === "assistant") {
-            const c = m.content || "";
-            return (
-              !c.includes("Nous ne disposons d'aucune donnée") &&
-              !c.includes("Aucun des indicateurs requis") &&
-              !c.includes("Données manquantes") &&
-              !c.includes("impossible de produire un audit")
-            );
-          }
-          return true;
-        })
-        .slice(-4)
+        .filter((m) => Boolean(m.content && m.content.trim()))
+        .slice(-12)
         .map((m) => ({
           role: m.sender as "user" | "assistant",
           content: m.content,
@@ -1743,154 +1742,6 @@ export default function AiAssistant({
     return () => window.clearTimeout(timer);
   }, [workspaceId, team?.id, historyLoaded, orders.length]);
 
-  const buildBilanReport = async (): Promise<BilanReport> => {
-    const lastAssistant = [...messages].reverse().find((m) => m.sender === "assistant");
-    const analysisMarkdown = lastAssistant ? lastAssistant.content : "Bilan récapitulatif des performances.";
-
-    const kpis = makeKpis({
-      ca: context.revenue,
-      recues: context.totalOrders,
-      confirmees: context.confirmedOrders,
-      livrees: context.deliveredOrders,
-      injoignables: context.injoignableOrders,
-      rejetees: context.rejectedOrders,
-      currency: context.currency,
-    });
-
-    const funnel = [
-      { label: "Commandes reçues", value: context.totalOrders },
-      { label: "Confirmées", value: context.confirmedOrders },
-      { label: "Livrées et payées", value: context.deliveredOrders },
-    ];
-
-    const employees: BilanEmployee[] = [
-      ...context.topCloseuses.map((c) => ({
-        name: c.name,
-        role: "closeuse" as const,
-        done: c.confirmed,
-        total: c.total,
-      })),
-      ...context.topLivreurs.map((l) => ({
-        name: l.name,
-        role: "livreur" as const,
-        done: l.delivered,
-        total: l.total,
-      })),
-    ];
-
-    // Bilan financier détaillé par produit (Unit Economics, Landed Cost, Marge Nette)
-    const products: BilanProduct[] = (context.productsFinancial && context.productsFinancial.length > 0)
-      ? context.productsFinancial.map((p: any) => ({
-          name: p.productName,
-          sales: p.deliveredUnits,
-          totalOrders: p.totalSold,
-          sellingPriceAvg: p.sellingPriceAvg,
-          cogsUnitPrice: p.cogsUnitPrice,
-          transitUnitCost: p.transitUnitCost,
-          landedCost: p.landedCost,
-          revenue: p.revenue,
-          commissionsPerUnit: p.commissionsPerUnit,
-          totalCost: (p.landedCost + p.commissionsPerUnit) * p.deliveredUnits,
-          netMargin: p.totalNetMargin,
-          netMarginUnit: p.netMarginPerUnit,
-          marginRate: p.revenue > 0 ? Math.round((p.totalNetMargin / p.revenue) * 100) : 0,
-          currentStock: p.currentStock,
-          dailyVelocity: p.dailyVelocity,
-          daysOfStock: p.daysCovered,
-          stockStatus:
-            p.currentStock <= 0
-              ? "rupture"
-              : p.daysCovered < 7
-              ? "urgent"
-              : p.daysCovered <= 14
-              ? "optimal"
-              : "optimal",
-          reorderQuantity30d: p.recommendedOrderFor30Days,
-        }))
-      : context.topProducts.map((p) => ({
-          name: p.name,
-          sales: p.count,
-        }));
-
-    // Stocks à prévenir & alertes de réapprovisionnement à 30 jours
-    const stockAlerts = (context.productsFinancial || [])
-      .map((p: any) => {
-        const stock = p.currentStock;
-        const days = p.daysCovered;
-        const status =
-          stock <= 0
-            ? ("rupture" as const)
-            : days < 7
-            ? ("urgent" as const)
-            : days <= 14
-            ? ("warning" as const)
-            : ("optimal" as const);
-        const recommendation =
-          stock <= 0
-            ? "Rupture immédiate : arrêter les campagnes ou réapprovisionner d'urgence."
-            : days < 7
-            ? "Autonomie critique (< 7 jours) : lancer une commande fournisseur express."
-            : days <= 14
-            ? "Surveillance active (< 14 jours) : prévoir le réassort sous 5 jours."
-            : "Niveau de stock optimal.";
-        return {
-          productName: p.productName,
-          currentStock: stock,
-          dailyVelocity: p.dailyVelocity,
-          daysOfStock: days,
-          status,
-          reorderQuantity30d: p.recommendedOrderFor30Days,
-          recommendation,
-        };
-      })
-      .sort((a: any, b: any) => a.daysOfStock - b.daysOfStock);
-
-    // Règle de trésorerie stratégique COD (65% réinvestissement / 35% extraction nette)
-    const totalRev = context.revenue;
-    const totalExp = (context.productsFinancial || []).reduce(
-      (s: number, p: any) => s + (p.landedCost + p.commissionsPerUnit) * p.deliveredUnits,
-      0
-    );
-    const netMarginCalc = (context.productsFinancial || []).reduce((s: number, p: any) => s + p.totalNetMargin, 0);
-
-    const treasurySplit = {
-      totalRevenue: totalRev,
-      totalExpenses: totalExp,
-      netMargin: netMarginCalc,
-      reinvestmentRate: 65,
-      reinvestmentAmount: Math.round(totalRev * 0.65),
-      reinvestmentLabel: "Fonds de roulement, réapprovisionnement stocks usine et budget Ads Meta / TikTok",
-      dividendRate: 35,
-      dividendAmount: Math.round(totalRev * 0.35),
-      dividendLabel: "Bénéfice net distribuable en dividendes sans assécher la trésorerie opérationnelle",
-    };
-
-    const days: BilanDay[] = (context.dailyTrends || []).map((d) => ({
-      date: d.date,
-      dayLabel: d.dayLabel,
-      ca: d.revenue,
-      livraisons: d.delivered,
-      rejetees: d.rejected,
-      injoignables: 0,
-    }));
-
-    return {
-      title: `Bilan Opérationnel & Stratégique - ${context.teamName}`,
-      team: context.teamName,
-      periodLabel: context.periodLabel,
-      generatedAt: new Date().toISOString(),
-      currency: context.currency,
-      kpis,
-      funnel,
-      employees,
-      products,
-      stockAlerts,
-      treasurySplit,
-      days,
-      analysisMarkdown,
-    };
-  };
-
   const isEmpty = messages.length === 0;
   const canSend = inputPrompt.trim().length > 0 && !loading;
 
@@ -1931,7 +1782,6 @@ export default function AiAssistant({
                   onAddMarket={onAddMarket || (() => {})}
                 />
               )}
-              <ExportMenu getReport={buildBilanReport} />
               {!isEmpty && (
                 <button
                   type="button"

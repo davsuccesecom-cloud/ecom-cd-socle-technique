@@ -106,7 +106,8 @@ export default function Remuneration({ team, closeuses, livreurs, orders, onOpen
               .filter((e) => e.type === "deduction" && e.impact === "caisse")
               .reduce((s, e) => s + (e.amount || 0), 0)
           : 0;
-      const unsettledCash = Math.max(0, expectedCash - caisseDeductions - remittedCash);
+      // Solde signé : une avance / un trop-versé ne doit pas être masqué.
+      const unsettledCash = expectedCash - caisseDeductions - remittedCash;
 
       return {
         user,
@@ -276,7 +277,12 @@ export default function Remuneration({ team, closeuses, livreurs, orders, onOpen
                           <td className="px-4 py-3">
                             {r.livraisons === 0 ? (
                               <span className="text-xs text-slate-500">—</span>
-                            ) : r.unsettledCash <= 0 ? (
+                            ) : r.unsettledCash < -0.5 ? (
+                              <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/20 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium tabular-nums text-sky-400">
+                                <Landmark className="h-3 w-3" />
+                                Avance {Math.abs(r.unsettledCash).toLocaleString("fr-FR")} {currency}
+                              </span>
+                            ) : r.unsettledCash <= 0.5 ? (
                               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-400">
                                 <CheckCircle2 className="h-3 w-3" />
                                 Caisse soldée
@@ -402,8 +408,12 @@ export default function Remuneration({ team, closeuses, livreurs, orders, onOpen
                     <div className="flex items-center justify-between gap-2 pt-0.5">
                       {role === "livreur" && (
                         <div>
-                          {r.unsettledCash <= 0 ? (
-                            <span className="text-[11px] text-emerald-400 font-medium">✓ Caisse soldée</span>
+                          {r.unsettledCash < -0.5 ? (
+                            <span className="text-[11px] text-sky-400 font-medium">
+                              Avance {Math.abs(r.unsettledCash).toLocaleString("fr-FR")} {currency}
+                            </span>
+                          ) : r.unsettledCash <= 0.5 ? (
+                            <span className="text-[11px] text-emerald-400 font-medium">Caisse soldée</span>
                           ) : (
                             <span className="text-[11px] text-amber-400 font-medium">
                               {r.unsettledCash.toLocaleString("fr-FR")} {currency} en caisse

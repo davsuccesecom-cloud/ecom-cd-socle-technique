@@ -21,10 +21,14 @@ export interface BilanEmployee {
   avgDelayMin?: number | null;
 }
 
+export type ProductPerfStatus = 'winner' | 'unprofitable_ad' | 'surge' | 'no_orders' | 'neutral';
+
 export interface BilanProduct {
   name: string;
   sales: number;
   totalOrders?: number;
+  rejectedOrders?: number;
+  deliveryRate?: number;
   sellingPriceAvg?: number;
   cogsUnitPrice?: number;
   transitUnitCost?: number;
@@ -32,14 +36,53 @@ export interface BilanProduct {
   revenue?: number;
   commissionsPerUnit?: number;
   totalCost?: number;
+  adSpend?: number;
+  adCampaignName?: string;
   netMargin?: number;
+  netMarginAfterAds?: number;
   netMarginUnit?: number;
   marginRate?: number;
+  roas?: number;
+  performanceStatus?: ProductPerfStatus;
   currentStock?: number;
   dailyVelocity?: number;
   daysOfStock?: number;
   stockStatus?: 'rupture' | 'urgent' | 'optimal' | 'dormant' | 'surstock';
   reorderQuantity30d?: number;
+}
+
+export interface BilanProductAdAuditItem {
+  name: string;
+  totalOrders: number;
+  deliveredUnits: number;
+  deliveryRate: number;
+  revenue: number;
+  totalDirectCost: number;
+  adSpend: number;
+  netAfterAds: number;
+  roas: number;
+  campaignName?: string;
+  reason: string;
+}
+
+export interface BilanProductInsights {
+  /** Produits à forte affluence de commandes */
+  highDemand: BilanProductAdAuditItem[];
+  /** Produits rentables qui ont fonctionné */
+  winners: BilanProductAdAuditItem[];
+  /** Produits avec dépenses pub non rentables (chiffres réels) */
+  unprofitableAds: BilanProductAdAuditItem[];
+  /** Produits enregistrés ayant fait 0 commande sur la période */
+  zeroOrderProducts: { name: string; currentStock: number; adSpend: number; campaignName?: string }[];
+  /** Synthèse chiffrée pour soutenir la vision et les décisions de direction */
+  visionNotes: string[];
+}
+
+export interface BilanUntrackedSummary {
+  totalAmount: number;
+  count: number;
+  sharePercent: number;
+  entries: { source: string; product?: string; amount: number; date: string }[];
 }
 
 export interface BilanStockAlert {
@@ -67,6 +110,7 @@ export interface BilanTreasurySplit {
 export interface BilanSectionsConfig {
   showKpis: boolean;
   showProductProfitability: boolean;
+  showProductAdAudit: boolean;
   showStockAlerts: boolean;
   showTreasurySplit: boolean;
   showEmployees: boolean;
@@ -78,12 +122,13 @@ export interface BilanSectionsConfig {
 export const DEFAULT_BILAN_SECTIONS: BilanSectionsConfig = {
   showKpis: true,
   showProductProfitability: true,
+  showProductAdAudit: true,
   showStockAlerts: true,
   showTreasurySplit: true,
   showEmployees: true,
   showCharts: true,
   showDailyTrends: true,
-  showAiAnalysis: true,
+  showAiAnalysis: false,
 };
 
 export interface BilanDay {
@@ -96,7 +141,7 @@ export interface BilanDay {
   injoignables: number;
 }
 
-/** Tout ce qui est chiffré vient du code (mêmes fonctions que les pages). L'IA ne fournit que le texte d'analyse. */
+/** Tout ce qui est chiffré vient du code (mêmes fonctions que les pages). */
 export interface BilanReport {
   title: string;
   team: string;
@@ -110,6 +155,8 @@ export interface BilanReport {
   funnel: { label: string; value: number }[];
   employees: BilanEmployee[];
   products: BilanProduct[];
+  productInsights?: BilanProductInsights;
+  untrackedSummary?: BilanUntrackedSummary;
   stockAlerts?: BilanStockAlert[];
   treasurySplit?: BilanTreasurySplit;
   days?: BilanDay[];

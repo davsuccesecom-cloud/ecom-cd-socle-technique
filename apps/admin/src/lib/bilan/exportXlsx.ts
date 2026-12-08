@@ -26,12 +26,13 @@ export async function buildXlsx(report: BilanReport, charts: ChartImage[]): Prom
   const cfg = report.sectionsConfig ?? {
     showKpis: true,
     showProductProfitability: true,
+    showProductAdAudit: true,
     showStockAlerts: true,
     showTreasurySplit: true,
     showEmployees: true,
     showCharts: true,
     showDailyTrends: true,
-    showAiAnalysis: true,
+    showAiAnalysis: false,
   };
 
   // ---- Résumé
@@ -84,6 +85,19 @@ export async function buildXlsx(report: BilanReport, charts: ChartImage[]): Prom
       curRow += 2;
     }
 
+    if (report.untrackedSummary && report.untrackedSummary.totalAmount > 0) {
+      const u = report.untrackedSummary;
+      const uh = ws.getRow(curRow);
+      uh.values = ['Recettes Hors-Suivi (Non trackées)', 'Montant', 'Détail'];
+      styleHeader(uh);
+      curRow++;
+      const ur = ws.getRow(curRow);
+      ur.values = [`${u.count} entrée(s) hors système (${u.sharePercent} % du CA)`, u.totalAmount, u.entries.slice(0, 4).map((e) => `${e.source}: ${e.amount}`).join(' · ')];
+      ur.getCell(2).numFmt = `#,##0 "${report.currency}"`;
+      ur.getCell(2).font = { name: FONT, size: 10, bold: true, color: { argb: 'FFB45309' } };
+      curRow += 2;
+    }
+
     if (report.funnel.length) {
       const fh = ws.getRow(curRow);
       fh.values = ['Entonnoir', 'Nombre', '% de l’étape précédente'];
@@ -107,67 +121,124 @@ export async function buildXlsx(report: BilanReport, charts: ChartImage[]): Prom
     ws.views = [{ showGridLines: false }];
   }
 
-  // ---- Comptabilité Produits (Détaillée & Marges Nettes)
+  // ---- Comptabilité Produits (Détaillée, Cmd Reçues, Livrées, Pub & Marges Nettes)
   if (cfg.showProductProfitability && report.products.length) {
     const wp = wb.addWorksheet('Comptabilité Produits');
     wp.columns = [
-      { header: 'Produit', width: 36 },
-      { header: 'Ventes (pcs)', width: 14 },
-      { header: `PV Moyen (${report.currency})`, width: 18 },
-      { header: `Coût Rendu (${report.currency})`, width: 18 },
-      { header: `Commissions (${report.currency})`, width: 18 },
-      { header: `Chiffre d’Affaires (${report.currency})`, width: 22 },
-      { header: `Marge Nette Unit. (${report.currency})`, width: 20 },
-      { header: `Marge Nette Totale (${report.currency})`, width: 22 },
-      { header: 'Taux Marge', width: 14 },
+      { header: 'Produit', width: 34 },
+      { header: 'Cmd Reçues', width: 13 },
+      { header: 'Livrées (pcs)', width: 14 },
+      { header: 'Taux Livr.', width: 12 },
+      { header: `PV Moyen (${report.currency})`, width: 16 },
+      { header: `Coût Rendu (${report.currency})`, width: 16 },
+      { header: `Pub Réelle (${report.currency})`, width: 16 },
+      { header: `Chiffre d’Affaires (${report.currency})`, width: 20 },
+      { header: `Net Après Pub (${report.currency})`, width: 20 },
       { header: 'Stock Restant', width: 14 },
       { header: 'Autonomie (Jours)', width: 16 },
-      { header: 'Réappro 30j (pcs)', width: 18 },
     ];
     styleHeader(wp.getRow(1));
 
     report.products.forEach((p, i) => {
       const r = wp.getRow(i + 2);
+      const netFinal = p.netMarginAfterAds ?? ((p.netMargin ?? 0) - (p.adSpend ?? 0));
       r.getCell(1).value = p.name;
-      r.getCell(2).value = p.sales;
+      r.getCell(2).value = p.totalOrders ?? p.sales;
       r.getCell(2).numFmt = '#,##0';
 
-      r.getCell(3).value = p.sellingPriceAvg ?? 0;
+      r.getCell(3).value = p.sales;
       r.getCell(3).numFmt = '#,##0';
 
-      r.getCell(4).value = p.landedCost ?? 0;
-      r.getCell(4).numFmt = '#,##0';
+      r.getCell(4).value = p.deliveryRate !== undefined ? p.deliveryRate / 100 : (p.totalOrders ? p.sales / p.totalOrders : 1);
+      r.getCell(4).numFmt = '0%';
 
-      r.getCell(5).value = p.commissionsPerUnit ?? 0;
+      r.getCell(5).value = p.sellingPriceAvg ?? 0;
       r.getCell(5).numFmt = '#,##0';
 
-      r.getCell(6).value = p.revenue ?? p.sales * (p.sellingPriceAvg ?? 0);
+      r.getCell(6).value = p.landedCost ?? 0;
       r.getCell(6).numFmt = '#,##0';
 
-      r.getCell(7).value = p.netMarginUnit ?? ((p.sellingPriceAvg ?? 0) - (p.landedCost ?? 0) - (p.commissionsPerUnit ?? 0));
+      r.getCell(7).value = p.adSpend ?? 0;
       r.getCell(7).numFmt = '#,##0';
 
-      r.getCell(8).value = p.netMargin ?? p.sales * (p.netMarginUnit ?? 0);
+      r.getCell(8).value = p.revenue ?? p.sales * (p.sellingPriceAvg ?? 0);
       r.getCell(8).numFmt = '#,##0';
 
-      const rate = p.marginRate !== undefined ? p.marginRate / 100 : (p.revenue && p.netMargin ? p.netMargin / p.revenue : 0);
-      r.getCell(9).value = rate;
-      r.getCell(9).numFmt = '0.0%';
+      r.getCell(9).value = netFinal;
+      r.getCell(9).numFmt = '#,##0';
 
       r.getCell(10).value = p.currentStock !== undefined ? p.currentStock : '–';
       if (typeof p.currentStock === 'number') r.getCell(10).numFmt = '#,##0';
 
       r.getCell(11).value = p.daysOfStock !== undefined ? (p.daysOfStock >= 999 ? '> 90 j' : p.daysOfStock) : '–';
-      r.getCell(12).value = p.reorderQuantity30d ?? 0;
-      if (typeof p.reorderQuantity30d === 'number') r.getCell(12).numFmt = '#,##0';
 
       r.eachCell((c) => (c.font = { name: FONT, size: 10 }));
-      r.getCell(8).font = { name: FONT, size: 10, bold: true };
+      r.getCell(9).font = { name: FONT, size: 10, bold: true, color: { argb: netFinal < 0 ? 'FFB91C1C' : 'FF065F46' } };
       r.border = { bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } } };
     });
 
-    wp.autoFilter = { from: 'A1', to: 'L1' };
+    wp.autoFilter = { from: 'A1', to: 'K1' };
     base(wp);
+  }
+
+  // ---- Audit Produits, Pubs Non Rentables & 0 Commande
+  if (cfg.showProductAdAudit && report.productInsights) {
+    const pi = report.productInsights;
+    const wAudit = wb.addWorksheet('Audit Produits & Pubs');
+    wAudit.columns = [
+      { header: 'Catégorie', width: 28 },
+      { header: 'Produit', width: 32 },
+      { header: 'Cmd Reçues', width: 13 },
+      { header: 'Livrées (pcs)', width: 14 },
+      { header: `CA (${report.currency})`, width: 18 },
+      { header: `Pub (${report.currency})`, width: 18 },
+      { header: `Net Réel (${report.currency})`, width: 18 },
+      { header: 'Diagnostic / Action', width: 42 },
+    ];
+    styleHeader(wAudit.getRow(1));
+
+    let rowIdx = 2;
+    const pushAuditRow = (cat: string, name: string, orders: number, deliv: number, rev: number, spend: number, net: number, diag: string, color?: string) => {
+      const r = wAudit.getRow(rowIdx++);
+      r.getCell(1).value = cat;
+      r.getCell(2).value = name;
+      r.getCell(3).value = orders;
+      r.getCell(3).numFmt = '#,##0';
+      r.getCell(4).value = deliv;
+      r.getCell(4).numFmt = '#,##0';
+      r.getCell(5).value = rev;
+      r.getCell(5).numFmt = '#,##0';
+      r.getCell(6).value = spend;
+      r.getCell(6).numFmt = '#,##0';
+      r.getCell(7).value = net;
+      r.getCell(7).numFmt = '#,##0';
+      r.getCell(8).value = diag;
+      r.eachCell((c) => (c.font = { name: FONT, size: 10 }));
+      if (color) r.getCell(1).font = { name: FONT, size: 10, bold: true, color: { argb: color } };
+      r.border = { bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } } };
+    };
+
+    pi.unprofitableAds.forEach((p) =>
+      pushAuditRow('🚨 Pub Non Rentable', p.name, p.totalOrders, p.deliveredUnits, p.revenue, p.adSpend, p.netAfterAds, p.reason, 'FFB91C1C')
+    );
+    pi.winners.forEach((p) =>
+      pushAuditRow('✅ Produit Rentable', p.name, p.totalOrders, p.deliveredUnits, p.revenue, p.adSpend, p.netAfterAds, p.reason, 'FF065F46')
+    );
+    pi.highDemand.forEach((p) =>
+      pushAuditRow('🔥 Forte Affluence', p.name, p.totalOrders, p.deliveredUnits, p.revenue, p.adSpend, p.netAfterAds, `${p.totalOrders} commandes reçues (${p.deliveryRate}% livrées)`, 'FF1E40AF')
+    );
+    pi.zeroOrderProducts.forEach((z) =>
+      pushAuditRow('💤 0 Commande', z.name, 0, 0, 0, z.adSpend, -z.adSpend, z.adSpend > 0 ? 'Pub active sans vente : couper' : 'Aucune commande sur la période', 'FFB45309')
+    );
+    pi.visionNotes.forEach((note, idx) => {
+      const r = wAudit.getRow(rowIdx++);
+      r.getCell(1).value = idx === 0 ? '🧭 Cap Stratégique' : '';
+      r.getCell(2).value = note;
+      wAudit.mergeCells(r.number, 2, r.number, 8);
+      r.getCell(2).font = { name: FONT, size: 10 };
+    });
+
+    base(wAudit);
   }
 
   // ---- Stocks & Alertes Rupture

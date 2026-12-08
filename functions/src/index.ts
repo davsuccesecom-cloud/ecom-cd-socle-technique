@@ -24,6 +24,7 @@ import {
   disconnectMetaCapiConfig,
   refreshMetaToken,
   renewAllExpiringMetaTokens,
+  getMetaAccessToken,
 } from "./metaAuth";
 export { trackSession, shopifyWebhook, getStorefrontTrackerScript, syncOrderUpdateToAzify } from "./shopifyTracking";
 export { azifyGateway } from "./azifyGateway";
@@ -1563,24 +1564,10 @@ export const onOrderUpdated = onDocumentUpdated(
       // Envoi de l'événement officiel Purchase à Meta Conversions API (CAPI) enrichi
       // Vérification d'attribution stricte : réservé à Meta Ads (fbc/fbclid vérifié),
       // exclu pour le trafic organique, TikTok Ads, Google Ads ou numéro doublon
-      let metaAccessToken = team?.metaCapiConfig?.accessToken;
-      if (!metaAccessToken && team?.metaCapiConfig?.enabled) {
-        try {
-          const secSnap = await db
-            .collection("workspaces")
-            .doc(workspaceId)
-            .collection("teams")
-            .doc(after.teamId)
-            .collection("secrets")
-            .doc("metaCapi")
-            .get();
-          if (secSnap.exists) {
-            metaAccessToken = secSnap.data()?.accessToken;
-          }
-        } catch (secErr) {
-          console.warn("Échec lecture secret Meta CAPI (Purchase):", secErr);
-        }
-      }
+      // Lecture du jeton uniquement dans le secret serveur, jamais dans team.
+      const metaAccessToken = team?.metaCapiConfig?.enabled
+        ? await getMetaAccessToken(workspaceId, after.teamId)
+        : "";
 
       const isTestOrder = Boolean(
         (after as any).testEventCode ||
@@ -1686,24 +1673,9 @@ export const onOrderUpdated = onDocumentUpdated(
       const teamSnap = await db.collection("workspaces").doc(workspaceId).collection("teams").doc(after.teamId).get();
       const team = teamSnap.data();
 
-      let metaAccessToken = team?.metaCapiConfig?.accessToken;
-      if (!metaAccessToken && team?.metaCapiConfig?.enabled) {
-        try {
-          const secSnap = await db
-            .collection("workspaces")
-            .doc(workspaceId)
-            .collection("teams")
-            .doc(after.teamId)
-            .collection("secrets")
-            .doc("metaCapi")
-            .get();
-          if (secSnap.exists) {
-            metaAccessToken = secSnap.data()?.accessToken;
-          }
-        } catch (secErr) {
-          console.warn("Échec lecture secret Meta CAPI (Confirmed):", secErr);
-        }
-      }
+      const metaAccessToken = team?.metaCapiConfig?.enabled
+        ? await getMetaAccessToken(workspaceId, after.teamId)
+        : "";
 
       if (
         team?.metaCapiConfig?.enabled &&
@@ -2763,8 +2735,8 @@ export const testMetaCapiConnection = onCall(async (request) => {
         if (!effectivePixelId) {
           effectivePixelId = (teamData?.metaCapiConfig?.pixelId || "").trim();
         }
-        if (!effectiveToken && teamData?.metaCapiConfig?.accessToken) {
-          effectiveToken = teamData.metaCapiConfig.accessToken.trim();
+        if (!effectiveToken) {
+          effectiveToken = await getMetaAccessToken(workspaceId, teamId);
         }
         if (teamData?.defaultCountry) {
           teamDefaultCountry = teamData.defaultCountry;
@@ -2799,10 +2771,6 @@ export const testMetaCapiConnection = onCall(async (request) => {
           if (tDoc.id === teamId) continue;
           const tData = tDoc.data();
           if (tData?.metaCapiConfig?.pixelId === effectivePixelId) {
-            if (tData?.metaCapiConfig?.accessToken) {
-              effectiveToken = tData.metaCapiConfig.accessToken.trim();
-              break;
-            }
             const oSec = await tDoc.ref.collection("secrets").doc("metaCapi").get();
             if (oSec.exists && oSec.data()?.accessToken) {
               effectiveToken = (oSec.data()?.accessToken || "").trim();
@@ -2918,6 +2886,86 @@ export const connectMetaSystemUser = onCall(async (request) => {
   } catch (err: any) {
     throw new HttpsError("internal", err?.message || "Erreur lors de la configuration Meta.");
   }
+});
+
+/**
+ * Migration de sécurité : déplace les anciens jetons Meta stockés dans le
+ * document team (lisible par les employés) vers teams/{id}/secrets/metaCapi,
+ * puis supprime le champ du document public. À lancer une fois après déploiement.
+ */
+export const migrateMetaSecrets = onCall(async (request) => {
+  const workspaceId = requireAdmin(request);
+  const teamsSnap = await db
+    .collection("workspaces")
+    .doc(workspaceId)
+    .collection("teams")
+    .get();
+
+  let migrated = 0;
+  for (const teamDoc of teamsSnap.docs) {
+    const data = teamDoc.data() as any;
+    const legacyToken = String(data?.metaCapiConfig?.accessToken || "").trim();
+    if (!legacyToken) continue;
+
+    await teamDoc.ref
+      .collection("secrets")
+      .doc("metaCapi")
+      .set({ accessToken: legacyToken, updatedAt: Date.now() }, { merge: true });
+
+    await teamDoc.ref.update({
+      "metaCapiConfig.accessToken": admin.firestore.FieldValue.delete(),
+      "metaCapiConfig.hasAccessToken": true,
+    });
+    migrated++;
+  }
+
+  return { migrated, message: `${migrated} jeton(s) Meta déplacé(s) vers le coffre-fort serveur.` };
+});
+
+/**
+ * Connexion manuelle Meta CAPI : le jeton est écrit uniquement dans le secret
+ * serveur, jamais dans le document team lisible par les employés.
+ */
+export const connectMetaManual = onCall(async (request) => {
+  const workspaceId = requireAdmin(request);
+  const { teamId, pixelId, accessToken, currency, testEventCode } = request.data as {
+    teamId: string;
+    pixelId: string;
+    accessToken: string;
+    currency?: string;
+    testEventCode?: string;
+  };
+
+  if (!teamId || !pixelId?.trim() || !accessToken?.trim()) {
+    throw new HttpsError("invalid-argument", "teamId, pixelId et accessToken requis.");
+  }
+
+  const teamRef = db.collection("workspaces").doc(workspaceId).collection("teams").doc(teamId);
+  const teamSnap = await teamRef.get();
+  if (!teamSnap.exists) throw new HttpsError("not-found", "Équipe introuvable.");
+
+  await teamRef.collection("secrets").doc("metaCapi").set(
+    { accessToken: accessToken.trim(), updatedAt: Date.now() },
+    { merge: true }
+  );
+
+  const publicConfig = {
+    enabled: true,
+    pixelId: pixelId.trim(),
+    hasAccessToken: true,
+    currency: (currency || "XOF").toUpperCase(),
+    testEventCode: testEventCode?.trim() || undefined,
+    connectedAt: Date.now(),
+    connectedUserName: "Jeton permanent / Manuel",
+    pixelName: `Pixel ${pixelId.trim()}`,
+  };
+
+  await teamRef.update({
+    metaCapiConfig: publicConfig,
+    "metaCapiConfig.accessToken": admin.firestore.FieldValue.delete(),
+  });
+
+  return { success: true, metaCapiConfig: publicConfig };
 });
 
 export const disconnectMetaCapi = onCall(async (request) => {

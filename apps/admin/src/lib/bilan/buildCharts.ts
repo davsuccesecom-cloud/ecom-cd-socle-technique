@@ -13,14 +13,21 @@ export function chartsFor(report: BilanReport): ChartSvg[] {
   return out;
 }
 
-/** Navigateur : SVG -> PNG net (x2) via canvas. */
+/** Navigateur : SVG -> PNG net (x2) via canvas, avec timeout de sécurité (3s max) pour ne jamais bloquer le PDF. */
 export async function svgToPng(c: ChartSvg, scale = 2): Promise<ChartImage> {
   const url = URL.createObjectURL(new Blob([c.svg], { type: 'image/svg+xml;charset=utf-8' }));
   try {
     const img = new Image();
     await new Promise<void>((resolve, reject) => {
-      img.onload = () => resolve();
-      img.onerror = () => reject(new Error('Graphique illisible'));
+      const timer = window.setTimeout(() => reject(new Error('Délai rendu graphique dépassé')), 3000);
+      img.onload = () => {
+        window.clearTimeout(timer);
+        resolve();
+      };
+      img.onerror = () => {
+        window.clearTimeout(timer);
+        reject(new Error('Graphique illisible'));
+      };
       img.src = url;
     });
     const canvas = document.createElement('canvas');
@@ -31,7 +38,9 @@ export async function svgToPng(c: ChartSvg, scale = 2): Promise<ChartImage> {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG impossible'))), 'image/png'));
+    const blob = await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG impossible'))), 'image/png')
+    );
     return { title: c.title, png: new Uint8Array(await blob.arrayBuffer()), width: canvas.width, height: canvas.height };
   } finally {
     URL.revokeObjectURL(url);

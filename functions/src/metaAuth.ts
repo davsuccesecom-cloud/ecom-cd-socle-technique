@@ -1,8 +1,18 @@
 import * as admin from "firebase-admin";
 
 const GRAPH_API_VERSION = "v19.0";
-const FB_APP_ID = process.env.FB_APP_ID || "27919549707704174";
-const FB_APP_SECRET = process.env.FB_APP_SECRET || "6cc4953195a5abd90ed608b830895643";
+// Aucun secret en dur : les valeurs viennent uniquement de l'environnement
+// serveur (Firebase secrets / variables d'environnement Vercel).
+const FB_APP_ID = (process.env.FB_APP_ID || "").trim();
+const FB_APP_SECRET = (process.env.FB_APP_SECRET || "").trim();
+
+function requireFbAppCredentials() {
+  if (!FB_APP_ID || !FB_APP_SECRET) {
+    throw new Error(
+      "FB_APP_ID et FB_APP_SECRET doivent être configurés dans les variables d'environnement serveur."
+    );
+  }
+}
 
 export interface MetaPixel {
   id: string;
@@ -195,6 +205,7 @@ export interface SetupMetaParams {
 }
 
 export async function setupMetaSystemUserAndPixel(params: SetupMetaParams) {
+  requireFbAppCredentials();
   const {
     workspaceId,
     teamId,
@@ -376,7 +387,8 @@ export async function setupMetaSystemUserAndPixel(params: SetupMetaParams) {
   const metaCapiConfig = {
     enabled: true,
     pixelId: pixelId.trim(),
-    accessToken: "", // Supprimé du document principal d'équipe pour étanchéité sécurité
+    // Aucun jeton dans le document lisible par les employés : uniquement dans
+    // teams/{teamId}/secrets/metaCapi, réservé aux Cloud Functions/admin.
     hasAccessToken: true,
     currency: (currency || "XOF").toUpperCase(),
     adAccountId,
@@ -391,7 +403,12 @@ export async function setupMetaSystemUserAndPixel(params: SetupMetaParams) {
     connectedUserName: connectedUserName || "",
   };
 
-  await teamRef.update({ metaCapiConfig });
+  await teamRef.update({
+    metaCapiConfig,
+    // Nettoie aussi les anciennes configurations qui stockaient encore le jeton
+    // dans le document team lisible par tout le workspace.
+    "metaCapiConfig.accessToken": admin.firestore.FieldValue.delete(),
+  });
 
   return {
     success: true,
@@ -399,10 +416,8 @@ export async function setupMetaSystemUserAndPixel(params: SetupMetaParams) {
     message: isSystemUser
       ? "✓ Connecté avec succès ! Jeton permanent (Système Utilisateur) actif et sécurisé."
       : "✓ Connecté avec succès ! Jeton sécurisé 60 jours actif.",
-    metaCapiConfig: {
-      ...metaCapiConfig,
-      accessToken: finalAccessToken.trim(), // Renvoyé uniquement à l'admin qui effectue la connexion
-    },
+    // Le jeton n'est jamais renvoyé au navigateur : il reste côté serveur.
+    metaCapiConfig,
   };
 }
 
@@ -419,7 +434,7 @@ export async function disconnectMetaCapiConfig(workspaceId: string, teamId: stri
 
   await teamRef.update({
     "metaCapiConfig.enabled": false,
-    "metaCapiConfig.accessToken": "",
+    "metaCapiConfig.accessToken": admin.firestore.FieldValue.delete(),
     "metaCapiConfig.hasAccessToken": false,
   });
 
@@ -431,6 +446,28 @@ export async function disconnectMetaCapiConfig(workspaceId: string, teamId: stri
 
 
 /**
+ * Lit le jeton Meta uniquement depuis la sous-collection secrète. À utiliser
+ * par tous les traitements serveur (CAPI, Shopify, Azify) : le document team
+ * ne doit plus jamais contenir de jeton lisible par les employés.
+ */
+export async function getMetaAccessToken(
+  workspaceId: string,
+  teamId: string
+): Promise<string> {
+  if (!workspaceId || !teamId) return "";
+  const db = admin.firestore();
+  const sec = await db
+    .collection("workspaces")
+    .doc(workspaceId)
+    .collection("teams")
+    .doc(teamId)
+    .collection("secrets")
+    .doc("metaCapi")
+    .get();
+  return String(sec.data()?.accessToken || "").trim();
+}
+
+/**
  * Renouvelle un jeton utilisateur Meta longue durée (60 jours) auprès de Meta Graph API.
  */
 export async function refreshMetaToken(currentToken: string): Promise<{
@@ -439,6 +476,7 @@ export async function refreshMetaToken(currentToken: string): Promise<{
   expiresAt?: number;
   error?: string;
 }> {
+  requireFbAppCredentials();
   if (!currentToken) {
     return { success: false, error: "Token actuel manquant." };
   }

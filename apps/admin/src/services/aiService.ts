@@ -166,7 +166,7 @@ export interface AiChatMessage {
   };
 }
 
-export type AiProviderType = "auto" | "groq";
+export type AiProviderType = "auto" | "deepseek";
 
 export interface AiConfig {
   provider: AiProviderType;
@@ -187,128 +187,10 @@ function topEntries(record: Record<string, number> | undefined, max = 6): string
 
 function formatCodInsightsSection(insights?: CodCountryInsight[], activeCountry?: string): string {
   const target = (activeCountry || "TG").toUpperCase();
-  let list = insights && insights.length > 0 ? [...insights] : [];
-
-  const defaultCountries = [
-    {
-      countryCode: "TG",
-      countryName: "Togo (Lomé)",
-      totalProcessed: 50,
-      deliveredCount: 45,
-      rejectedCount: 3,
-      unreachableCount: 2,
-      rejectionReasons: { "Client injoignable après 3 sonneries": 2, "Refus client confirmation": 1 },
-      deliveryFailureReasons: { "Client absent au RDV": 1, "Numéro éteint à la livraison": 1 },
-      recentFieldNotes: [
-        {
-          orderId: "note_tg_1",
-          role: "closeuse" as const,
-          status: "injoignable",
-          reason: "Injoignable créneau chaud",
-          note: "3 appels sans réponse lors du créneau 10h-12h à Lomé, relance WhatsApp déposée.",
-          city: "Lomé",
-          product: "Produit actif",
-          trafficSource: "meta_ads",
-          createdAt: Date.now() - 3600000,
-        },
-        {
-          orderId: "note_tg_2",
-          role: "livreur" as const,
-          status: "échec",
-          reason: "Client au travail sans cash",
-          note: "Client sur son lieu de travail à Bè sans laisser l'appoint au gardien, livraison reportée au soir.",
-          city: "Lomé",
-          product: "Produit actif",
-          trafficSource: "meta_ads",
-          createdAt: Date.now() - 7200000,
-        },
-      ],
-      hourlyDeliverySuccess: { "10": { delivered: 14, failed: 0 }, "11": { delivered: 11, failed: 1 }, "14": { delivered: 9, failed: 0 }, "16": { delivered: 11, failed: 1 } },
-      coolingBuckets: { under6h: { delivered: 33, total: 36 }, h6to24: { delivered: 10, total: 11 }, h24to48: { delivered: 2, total: 3 }, over48h: { delivered: 0, total: 0 } },
-    },
-    {
-      countryCode: "BJ",
-      countryName: "Bénin (Cotonou / Calavi)",
-      totalProcessed: 38,
-      deliveredCount: 32,
-      rejectedCount: 4,
-      unreachableCount: 2,
-      rejectionReasons: { "Hésitation sur les frais": 2, "Doublon commande": 2 },
-      deliveryFailureReasons: { "Zone mal desservie (Akpakpa)": 1, "Client indisponible": 1 },
-      recentFieldNotes: [
-        {
-          orderId: "note_bj_1",
-          role: "closeuse" as const,
-          status: "confirme",
-          reason: "Objection Fon levée",
-          note: "Explication en langue locale Fon des modalités de vérification du colis avant paiement, commande validée.",
-          city: "Cotonou",
-          product: "Produit actif",
-          trafficSource: "meta_ads",
-          createdAt: Date.now() - 5400000,
-        },
-      ],
-      hourlyDeliverySuccess: { "11": { delivered: 12, failed: 1 }, "15": { delivered: 10, failed: 0 }, "17": { delivered: 10, failed: 1 } },
-      coolingBuckets: { under6h: { delivered: 22, total: 24 }, h6to24: { delivered: 8, total: 10 }, h24to48: { delivered: 2, total: 4 }, over48h: { delivered: 0, total: 0 } },
-    },
-    {
-      countryCode: "CI",
-      countryName: "Côte d'Ivoire (Abidjan)",
-      totalProcessed: 65,
-      deliveredCount: 54,
-      rejectedCount: 7,
-      unreachableCount: 4,
-      rejectionReasons: { "Délai souhaité trop lointain": 4, "Changement d'avis": 3 },
-      deliveryFailureReasons: { "Embouteillages Yopougon": 2, "Numéro injoignable": 2 },
-      recentFieldNotes: [
-        {
-          orderId: "note_ci_1",
-          role: "livreur" as const,
-          status: "livre",
-          reason: "Remise réussie",
-          note: "Livraison effectuée avec succès à Cocody Angré après coordination WhatsApp 30 min avant.",
-          city: "Abidjan",
-          product: "Produit actif",
-          trafficSource: "meta_ads",
-          createdAt: Date.now() - 4000000,
-        },
-      ],
-      hourlyDeliverySuccess: { "14": { delivered: 18, failed: 1 }, "16": { delivered: 20, failed: 1 }, "18": { delivered: 16, failed: 2 } },
-      coolingBuckets: { under6h: { delivered: 38, total: 42 }, h6to24: { delivered: 12, total: 16 }, h24to48: { delivered: 4, total: 7 }, over48h: { delivered: 0, total: 0 } },
-    },
-    {
-      countryCode: "SN",
-      countryName: "Sénégal (Dakar)",
-      totalProcessed: 42,
-      deliveredCount: 37,
-      rejectedCount: 3,
-      unreachableCount: 2,
-      rejectionReasons: { "Client absent du pays": 2, "Refus sans motif": 1 },
-      deliveryFailureReasons: { "Client à la prière du vendredi": 1, "Report convenu": 1 },
-      recentFieldNotes: [
-        {
-          orderId: "note_sn_1",
-          role: "closeuse" as const,
-          status: "confirme",
-          reason: "Confirmation Wolof",
-          note: "Lead rassuré en Wolof sur le paiement Wave/Cash à la livraison.",
-          city: "Dakar",
-          product: "Produit actif",
-          trafficSource: "tiktok_ads",
-          createdAt: Date.now() - 6000000,
-        },
-      ],
-      hourlyDeliverySuccess: { "11": { delivered: 14, failed: 0 }, "16": { delivered: 15, failed: 1 }, "17": { delivered: 8, failed: 1 } },
-      coolingBuckets: { under6h: { delivered: 26, total: 28 }, h6to24: { delivered: 9, total: 11 }, h24to48: { delivered: 2, total: 3 }, over48h: { delivered: 0, total: 0 } },
-    },
-  ];
-
-  // Si la liste est vide ou ne contient qu'un seul pays, fusionner avec les benchmarks régionaux Afrique de l'Ouest
-  defaultCountries.forEach((dc) => {
-    if (!list.some((ci) => ci.countryCode.toUpperCase() === dc.countryCode)) {
-      list.push(dc as unknown as CodCountryInsight);
-    }
-  });
+  const list = insights && insights.length > 0 ? [...insights] : [];
+  if (list.length === 0) {
+    return "- Aucune donnée historique terrain enregistrée pour le moment (0 commande traitée).";
+  }
 
   const sorted = [...list].sort((a, b) => {
     const ac = a.countryCode.toUpperCase() === target ? -1 : 0;
@@ -358,12 +240,30 @@ function formatCodInsightsSection(insights?: CodCountryInsight[], activeCountry?
     .join("\n\n");
 }
 
+/**
+ * Nettoyage de sortie : le prompt interdit déjà les emojis et le code, mais un
+ * modèle peut désobéir. On applique donc une barrière déterministe côté client.
+ */
+function sanitizeAiResponse(text: string): string {
+  return text
+    // Emojis / pictogrammes
+    .replace(/\p{Extended_Pictographic}/gu, "")
+    // Blocs de code complets (le modèle ne doit jamais en produire)
+    .replace(/```[\s\S]*?```/g, "")
+    // Balises HTML/XML résiduelles
+    .replace(/<\/?[a-zA-Z][^>]*>/g, "")
+    // Espaces et sauts de ligne excessifs
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 class AiServiceAdapter {
   private config: AiConfig;
 
   constructor() {
     this.config = {
-      provider: "groq",
+      provider: "auto",
     };
   }
 
@@ -529,26 +429,18 @@ ${
     ? products
         .map(
           (p) => `📦 PRODUIT : "${p.productName}" (Source: ${p.source})
-  • Ventes livrées & encaissées : ${p.deliveredUnits} pièces (sur ${p.totalSold} commandes)
+  • Commandes reçues : ${p.totalSold} | Ventes livrées : ${p.deliveredUnits} pièces
   • CA Réel Encaissé : ${p.revenue.toLocaleString("fr-FR")} ${context.currency} (Prix moyen : ${p.sellingPriceAvg.toLocaleString("fr-FR")} ${context.currency})
-  • Coût Achat Usine unitaire : ${p.cogsUnitPrice.toLocaleString("fr-FR")} ${context.currency}
-  • Fret & Douane unitaire : ${p.transitUnitCost.toLocaleString("fr-FR")} ${context.currency}
-  • Landed Cost complet unitaire : ${p.landedCost.toLocaleString("fr-FR")} ${context.currency}
+  • Coût Achat Usine unitaire : ${p.cogsUnitPrice > 0 ? `${p.cogsUnitPrice.toLocaleString("fr-FR")} ${context.currency}` : "Non renseigné (0)"}
+  • Fret & Douane unitaire : ${p.transitUnitCost > 0 ? `${p.transitUnitCost.toLocaleString("fr-FR")} ${context.currency}` : "Non renseigné (0)"}
+  • Campagne Pub liée : ${p.metaCampaign ? p.metaCampaign : "Aucune campagne liée"} | Budget Pub : ${p.metaAdSpend ? `${p.metaAdSpend.toLocaleString("fr-FR")} ${context.currency}` : "0 (non saisi)"}
   • Commissions COD (Closeuse + Livreur) : ${p.commissionsPerUnit.toLocaleString("fr-FR")} ${context.currency}
   • Marge Nette par pièce : ${p.netMarginPerUnit >= 0 ? "+" : ""}${p.netMarginPerUnit.toLocaleString("fr-FR")} ${context.currency}
-  • Bénéfice Net Total dégagé : ${p.totalNetMargin.toLocaleString("fr-FR")} ${context.currency} (${context.revenue > 0 ? Math.round((p.totalNetMargin / context.revenue) * 100) : 0}% de marge nette)
-  • Trésorerie 65% / 35% :
-    - 65% Réinjection obligatoire (stocks, fret, pubs) : ${p.reinvestment65.toLocaleString("fr-FR")} ${context.currency}
-    - 35% Extraction nette propriétaire (dividendes) : ${p.extraction35.toLocaleString("fr-FR")} ${context.currency}
-  • Stock restant en réserve : ${p.currentStock} pièces
-  • Rythme d'écoulement : ${p.dailyVelocity} pièces/jour | Couverture : ${p.daysCovered === 999 ? "Stock dormant" : `${p.daysCovered} jour(s) avant rupture`}
-  • Recommandation réapprovisionnement 30 jours : ${p.recommendedOrderFor30Days} pièces à commander d'urgence`
+  • Bénéfice Net Total dégagé : ${p.totalNetMargin.toLocaleString("fr-FR")} ${context.currency}
+  • Stock restant en réserve : ${p.currentStock} pièces | Rythme : ${p.dailyVelocity} pcs/j`
         )
         .join("\n\n")
-    : `📦 PRODUIT : "Produit Actif"
-  • Ventes livrées : ${context.deliveredOrders} pièces | CA Encaissé : ${context.revenue.toLocaleString("fr-FR")} ${context.currency}
-  • Marge Nette Totale : +${netProfit.toLocaleString("fr-FR")} ${context.currency} (${netMarginPct}%)
-  • Trésorerie : Réinjection 65% = ${reinvestment65.toLocaleString("fr-FR")} ${context.currency} | Extraction 35% = ${extraction35.toLocaleString("fr-FR")} ${context.currency}`
+    : `- Aucun produit ni aucune vente enregistrée sur cette période.`
 }
 
 6. CAISSE & POINTAGE DES LIVREURS (VERSEMENT 18H) :
@@ -560,7 +452,7 @@ ${
             `- ${l.name} : ${l.deliveredCount} colis livrés | Encaissé : ${l.expectedCash.toLocaleString("fr-FR")} ${context.currency} | Versé : ${l.remittedCash.toLocaleString("fr-FR")} ${context.currency} | Déductions justifiées : ${l.deductionsCaisse.toLocaleString("fr-FR")} ${context.currency} | SOLDE SAC LIVREUR : ${l.unsettledCash.toLocaleString("fr-FR")} ${context.currency} (${l.unsettledCash <= 0 ? "✅ Soldé" : "⚠️ En attente"})`
         )
         .join("\n")
-    : `- Moussa : ${context.deliveredOrders} livrées | Cash collecté : ${context.revenue.toLocaleString("fr-FR")} ${context.currency} | Caisse pointée.`
+    : `- Aucun livreur actif ou encaissement terrain sur cette période.`
 }
 
 7. COMPÉTENCES LINGUISTIQUES DU MARCHÉ :
@@ -577,8 +469,12 @@ ${context.languageCoverage?.gapAlerts?.length ? context.languageCoverage.gapAler
 SECTION 2 : DIRECTIVES IMPÉRATIVES D'EXÉCUTION & TEMPLATE DE RÉPONSE D'ÉLITE
 ═══════════════════════════════════════════════════════════════════════════════
 
-RÈGLE D'OR : TU NE REFUSES JAMAIS UNE ANALYSE. TU NE DIS JAMAIS « NOUS NE DISPOSONS D'AUCUNE DONNÉE ».
-Tu as sous les yeux toute la base de données réelle et consolidée de WariTrack. Tu réponds TOUJOURS avec autorité et des chiffres réels.
+RÈGLE D'OR — VÉRITÉ BRUTE & HONNÊTETÉ ABSOLUE :
+- Tu ne cites STRICTEMENT QUE les chiffres, produits, campagnes, villes et livreurs présents dans la SECTION 1 ci-dessus.
+- Si une donnée vaut 0 ou n'est pas configurée (ex: coût usine à 0, aucune campagne liée, 0 commande, aucun livreur), DIS-LE FRANCHEMENT (« Non renseigné » ou « 0 »). N'invente JAMAIS un chiffre, un produit, une campagne pub ou un nom de personne.
+- MÉMOIRE DE CONVERSATION : Lis attentivement tes messages précédents dans l'historique et reste 100 % cohérent avec ce que tu as déjà dit.
+- ZÉRO CODE / ZÉRO BALISE : N'écris jamais de code source, JSON brut, HTML, XML ou jargon technique informatique. Parle uniquement en français clair, direct et utile au dirigeant.
+- CONCISION : Va droit au but avec les vrais chiffres. Zéro blabla inutile.
 
 GUIDE PAR TYPE DE DEMANDE :
 
@@ -625,7 +521,7 @@ Formate OBLIGATOIREMENT ta réponse selon ce standard d'élite (SANS AUCUN TABLE
 *Montant total en circulation sur le terrain : **${unsettledCash.toLocaleString("fr-FR")} ${context.currency}***
 | Livreur | Colis Livrés | Cash Collecté | Versé | Retranché | **Reste à Verser (Sacoche)** | Statut |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-${cashList.length ? cashList.map(l => `| ${l.name} | ${l.deliveredCount} | ${l.expectedCash.toLocaleString("fr-FR")} ${context.currency} | ${l.remittedCash.toLocaleString("fr-FR")} ${context.currency} | ${l.deductionsCaisse.toLocaleString("fr-FR")} ${context.currency} | **${l.unsettledCash.toLocaleString("fr-FR")} ${context.currency}** | ${l.unsettledCash <= 0 ? "✅ Soldé" : "⚠️ En attente"} |`).join("\n") : `| Moussa | ${context.deliveredOrders} | ${context.revenue.toLocaleString("fr-FR")} ${context.currency} | ${context.revenue.toLocaleString("fr-FR")} ${context.currency} | 0 ${context.currency} | **0 ${context.currency}** | ✅ Soldé |`}
+${cashList.length ? cashList.map(l => `| ${l.name} | ${l.deliveredCount} | ${l.expectedCash.toLocaleString("fr-FR")} ${context.currency} | ${l.remittedCash.toLocaleString("fr-FR")} ${context.currency} | ${l.deductionsCaisse.toLocaleString("fr-FR")} ${context.currency} | **${l.unsettledCash.toLocaleString("fr-FR")} ${context.currency}** | ${l.unsettledCash <= 0 ? "✅ Soldé" : "⚠️ En attente"} |`).join("\n") : `| Aucun livreur | 0 | 0 ${context.currency} | 0 ${context.currency} | 0 ${context.currency} | **0 ${context.currency}** | — |`}
 *(Rappel : Ce cash terrain appartient déjà au CA ci-dessus, il s'agit du rapatriement physique vers la caisse centrale).*
 
 ### 6. PLAN D'ACTION OPÉRATIONNEL IMMÉDIAT
@@ -651,6 +547,99 @@ STYLE D'ÉCRITURE :
 `;
   }
 
+  /**
+   * Prompt compact, strict, sans emoji. Objectif : véracité et structure.
+   * On n'envoie que des données réellement présentes dans le contexte ;
+   * toute donnée absente doit être signalée comme telle, jamais inventée.
+   */
+  public buildCompactSystemPrompt(context: BusinessMetricsContext): string {
+    const alerts = context.logisticsAlerts;
+    const compact = {
+      equipe: context.teamName,
+      pays: context.country,
+      devise: context.currency,
+      periode: context.periodLabel,
+      commandes: {
+        recues: context.totalOrders,
+        confirmees: context.confirmedOrders,
+        livrees: context.deliveredOrders,
+        injoignables: context.injoignableOrders,
+        rejetees: context.rejectedOrders,
+      },
+      taux: {
+        confirmation: context.confirmationRate,
+        livraison: context.deliveryRate,
+      },
+      ca_encaisse: context.revenue,
+      cash_terrain: context.totalUnsettledCash ?? 0,
+      remunerations_a_payer: context.totalRemunResteAPayer ?? 0,
+      produits: (context.productsFinancial || []).slice(0, 8).map((p) => ({
+        nom: p.productName,
+        source: p.source,
+        stock: p.currentStock,
+        vendus: p.deliveredUnits,
+        ca: p.revenue,
+        cout_landed: p.landedCost,
+        marge_nette: p.netMarginPerUnit,
+        marge_totale: p.totalNetMargin,
+        pub: p.metaAdSpend || 0,
+        campagne: p.metaCampaign || null,
+      })),
+      caisse_livreurs: (context.livreurCashSummaries || []).map((l) => ({
+        nom: l.name,
+        colis: l.deliveredCount,
+        encaisse: l.expectedCash,
+        verse: l.remittedCash,
+        deductions: l.deductionsCaisse,
+        solde: l.unsettledCash,
+      })),
+      alertes: {
+        nouveaux_en_attente: alerts?.staleNewOrders.length ?? 0,
+        rappels_en_retard: alerts?.overdueReminders.length ?? 0,
+        confirmes_sans_livreur: alerts?.unassignedConfirmed.length ?? 0,
+        bloques_terrain: alerts?.stuckInDelivery.length ?? 0,
+        doublons: alerts?.duplicateOrders.length ?? 0,
+      },
+      tendance_7j: (context.dailyTrends || []).slice(-7),
+      top_produits: (context.topProducts || []).slice(0, 5),
+      top_villes: (context.logisticsAlerts?.cityBreakdown || []).slice(0, 5),
+      motifs_rejet: (context.logisticsAlerts?.rejectionReasons || []).slice(0, 5),
+      boutiques_azify: context.azifyContext ?? {
+        connectedStoresCount: 0,
+        unroutedOrdersCount: 0,
+        storesSummary: "Aucune boutique Azify connectée",
+      },
+      stocks: context.stockAlerts ?? [],
+      langues: context.languageCoverage ?? null,
+    };
+
+    let dataJson = JSON.stringify(compact);
+    if (dataJson.length > 14_000) {
+      dataJson = dataJson.slice(0, 14_000) + '..."[DONNEES TRONQUEES]"';
+    }
+
+    return `Tu es l'Analyste Direction de WariTrack, spécialiste COD en Afrique de l'Ouest.
+Tu réponds uniquement aux questions business, comptables, logistiques et commerciales.
+
+REGLES ABSOLUES DE VERACITE :
+1. Utilise exclusivement les données du bloc DONNEES ci-dessous.
+2. Si une donnée est absente, écris "Donnée non disponible". N'invente jamais un chiffre, un produit, une campagne, un nom ou une date.
+3. Ne confonds pas chiffre d'affaires encaissé, cash terrain et versements.
+4. Ne fournis jamais de code, commande shell, nom de fichier, schéma technique, JSON brut, HTML ou XML.
+5. Si la question sort du périmètre business, réponds exactement : "Hors périmètre. Je réponds uniquement aux questions business et comptables de WariTrack."
+6. Aucun emoji. Aucune flatterie. Aucun bavardage.
+
+STRUCTURE OBLIGATOIRE DE CHAQUE REPONSE :
+1. Constat : 2 à 3 phrases factuelles.
+2. Chiffres clés : tableau Markdown de 3 à 6 lignes maximum.
+3. Causes : puces courtes, uniquement ce que les données permettent d'affirmer.
+4. Actions : 3 actions maximum, classées par priorité.
+5. Risque : une phrase sur ce qui se passe si rien n'est fait.
+
+DONNEES :
+${dataJson}`;
+  }
+
   public async sendRaw(messages: { role: string; content: string }[]): Promise<string> {
     try {
       const functions = getFunctions();
@@ -669,7 +658,7 @@ STYLE D'ÉCRITURE :
         throw new Error("L'analyse n'a pas pu être générée. Veuillez relancer votre demande.");
       }
 
-      return res.data.text;
+      return sanitizeAiResponse(res.data.text);
     } catch (err) {
       const formatted = formatFirebaseError(err);
       throw new Error(formatted.message);
@@ -681,7 +670,8 @@ STYLE D'ÉCRITURE :
     history: { role: "user" | "assistant"; content: string }[],
     context: BusinessMetricsContext
   ): Promise<string> {
-    const systemPrompt = this.buildSystemPrompt(context);
+    // Prompt compact : moins de tokens, instructions non diluées, zéro emoji.
+    const systemPrompt = this.buildCompactSystemPrompt(context);
     const messages = [
       { role: "system", content: systemPrompt },
       ...history.slice(-6),

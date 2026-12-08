@@ -1,21 +1,15 @@
 "use strict";
 /**
- * Passerelle IA — fournisseur unique : Groq.
+ * Passerelle IA — fournisseur unique : DeepSeek.
  *
- * Contrainte réelle du palier gratuit Groq (mesurée via les en-têtes
- * x-ratelimit-*) : 1 000 requêtes/min mais seulement 8 000 tokens/min PAR MODÈLE.
- * Groq compte dans ce quota les tokens du prompt + le max_tokens demandé.
+ * La clé vient exclusivement de DEEPSEEK_API_KEY (functions/.env ou secret
+ * Firebase). Aucune clé n'est stockée en base ni exposée au navigateur.
  *
  * Stratégie :
- *  1. Budget de tokens : on estime la taille du prompt, on tronque l'historique
- *     le plus ancien si besoin et on ajuste max_tokens pour rester sous 8 000.
- *  2. Rotation entre les modèles Groq (chacun a son propre quota de 8 000 TPM).
- *  3. Blocage PAR MODÈLE (et non plus pour tout Groq) avec la durée exacte
- *     renvoyée par Groq (retry-after / x-ratelimit-reset-tokens).
- *  4. Si tous les modèles sont saturés, on attend la libération la plus proche
- *     (jusqu'à ~25 s) au lieu d'échouer immédiatement.
- *
- * La clé vient de process.env.GROQ_API_KEY (functions/.env, non versionné).
+ *  1. Budget de tokens large (contexte DeepSeek) avec marge de sécurité.
+ *  2. Rotation entre deepseek-chat et deepseek-reasoner en cas d'échec.
+ *  3. Blocage temporaire du modèle en cas de 429/503 (retry-after).
+ *  4. Aucun fallback vers un autre fournisseur.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AiGatewayError = exports.AI_PROVIDERS = void 0;
@@ -25,19 +19,19 @@ exports.configuredProviderIds = configuredProviderIds;
 exports.chatCompletion = chatCompletion;
 exports.AI_PROVIDERS = [
     {
-        id: "groq",
-        label: "Groq",
-        baseUrl: "https://api.groq.com/openai/v1/chat/completions",
-        defaultModel: "openai/gpt-oss-120b",
-        // Modèles actifs sur la clé (vérifiés via GET /openai/v1/models).
-        models: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
-        envKeys: ["GROQ_API_KEY"],
-        freeTier: "8 000 tokens/min par modèle, 1 000 req/min",
-        docsUrl: "https://console.groq.com/docs/rate-limits",
+        id: "deepseek",
+        label: "DeepSeek",
+        baseUrl: "https://api.deepseek.com/v1/chat/completions",
+        defaultModel: "deepseek-chat",
+        // deepseek-chat : rapide et structuré. deepseek-reasoner : raisonnement
+        // approfondi, plus lent — utilisé en secours si le chat échoue.
+        models: ["deepseek-chat", "deepseek-reasoner"],
+        envKeys: ["DEEPSEEK_API_KEY"],
+        freeTier: "Selon le solde du compte DeepSeek",
+        docsUrl: "https://api-docs.deepseek.com/",
     },
 ];
-const GROQ = exports.AI_PROVIDERS[0];
-/** Quota tokens/minute d'un modèle Groq gratuit (marge de sécurité incluse). */
+/** Budget par défaut (marge de sécurité) pour le découpage de l'historique. */
 const TPM_BUDGET = 7600;
 /** Réponse minimale qu'on accepte de demander. */
 const MIN_COMPLETION = 700;
@@ -85,24 +79,16 @@ function estimateTokens(messages) {
  * anciens refus de réponse pour éviter l'empoisonnement few-shot) et ajouté tant que
  * le budget de tokens le permet.
  */
-function fitToBudget(messages, completionReserve) {
-    const budget = TPM_BUDGET - completionReserve;
+function fitToBudget(messages, completionReserve, tokenBudget = TPM_BUDGET) {
+    const budget = tokenBudget - completionReserve;
     const system = messages.filter((m) => m.role === "system");
     const rest = messages.filter((m) => m.role !== "system");
     const last = rest[rest.length - 1];
     // Filtrer les refus de l'historique pour ne jamais contaminer les futures réponses
-    const history = rest.slice(0, -1).filter((m) => {
-        if (m.role === "assistant") {
-            const c = m.content || "";
-            if (c.includes("Nous ne disposons d'aucune donnée") ||
-                c.includes("Aucun des indicateurs requis") ||
-                c.includes("Données manquantes") ||
-                c.includes("impossible de produire un audit")) {
-                return false;
-            }
-        }
-        return true;
-    });
+    // On conserve l'historique récent : le filtrer aggravait les contradictions
+    // ("l'IA ne se souvient pas de sa réponse précédente"). Le prompt compact
+    // laisse désormais assez de budget pour les 6 derniers messages.
+    const history = rest.slice(0, -1);
     const kept = [];
     let used = estimateTokens(system) + (last ? estimateTokens([last]) : 0);
     for (let i = history.length - 1; i >= 0; i--) {
@@ -158,19 +144,29 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function chatCompletion(options) {
     const env = options.env ?? process.env;
     const doFetch = options.fetchImpl ?? fetch;
-    const apiKey = env.GROQ_API_KEY?.trim();
-    if (!apiKey) {
+    // Fournisseur unique : DeepSeek. Aucun fallback Groq.
+    const requestedProviderId = options.provider && getProvider(options.provider) ? options.provider : "deepseek";
+    const provider = getProvider(requestedProviderId);
+    if (!provider) {
         throw new AiGatewayError("Le service d'analyse n'est pas encore configuré.", []);
+    }
+    const apiKey = provider.envKeys
+        .map((key) => env[key]?.trim())
+        .find((value) => Boolean(value));
+    if (!apiKey) {
+        throw new AiGatewayError(`Le service d'analyse n'est pas encore configuré (${provider.label}).`, []);
     }
     const raw = (options.messages ?? []).filter((m) => m && typeof m.content === "string" && m.content.trim());
     if (raw.length === 0)
         throw new AiGatewayError("Aucun message à envoyer.", []);
     const requested = Math.min(Math.max(options.maxTokens ?? 2000, MIN_COMPLETION), MAX_COMPLETION);
-    const messages = fitToBudget(raw, Math.min(requested, 1800));
+    // DeepSeek supporte un contexte large ; marge de sécurité conservée.
+    const tokenBudget = 30_000;
+    const messages = fitToBudget(raw, Math.min(requested, 1800), tokenBudget);
     const promptTokens = estimateTokens(messages);
-    const maxTokens = Math.max(MIN_COMPLETION, Math.min(requested, TPM_BUDGET - promptTokens));
-    const temperature = options.temperature ?? 0.5;
-    const order = [...GROQ.models];
+    const maxTokens = Math.max(MIN_COMPLETION, Math.min(requested, tokenBudget - promptTokens));
+    const temperature = options.temperature ?? 0.3;
+    const order = [...provider.models];
     if (options.model && order.includes(options.model)) {
         order.splice(order.indexOf(options.model), 1);
         order.unshift(options.model);
@@ -201,7 +197,7 @@ async function chatCompletion(options) {
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
             try {
-                const response = await doFetch(GROQ.baseUrl, {
+                const response = await doFetch(provider.baseUrl, {
                     method: "POST",
                     headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
                     body: JSON.stringify(body),
@@ -210,12 +206,12 @@ async function chatCompletion(options) {
                 if (response.ok) {
                     const text = extractText(await response.json());
                     if (text)
-                        return { text, provider: "groq", model, attempts };
-                    attempts.push({ provider: "groq", model, status: 200, error: "réponse vide" });
+                        return { text, provider: provider.id, model, attempts };
+                    attempts.push({ provider: provider.id, model, status: 200, error: "réponse vide" });
                     continue;
                 }
                 const errText = (await response.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 300);
-                attempts.push({ provider: "groq", model, status: response.status, error: errText });
+                attempts.push({ provider: provider.id, model, status: response.status, error: errText });
                 if (response.status === 429 || response.status === 413 || response.status === 503) {
                     const wait = parseDuration(response.headers.get("retry-after")) ??
                         parseDuration(response.headers.get("x-ratelimit-reset-tokens")) ??
@@ -235,7 +231,7 @@ async function chatCompletion(options) {
                 if (err instanceof AiGatewayError)
                     throw err;
                 attempts.push({
-                    provider: "groq",
+                    provider: provider.id,
                     model,
                     status: null,
                     error: err instanceof Error ? err.message : "erreur réseau",

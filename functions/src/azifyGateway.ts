@@ -953,7 +953,7 @@ export const azifyGateway = onRequest(
           return;
         }
 
-        let metaAccessToken = String(body.accessToken || root.accessToken || teamData?.metaCapiConfig?.accessToken || "").trim();
+        let metaAccessToken = String(body.accessToken || root.accessToken || "").trim();
         if (!metaAccessToken && targetWorkspaceId && targetTeamId) {
           try {
             const secSnap = await db.collection("workspaces").doc(targetWorkspaceId).collection("teams").doc(targetTeamId).collection("secrets").doc("metaCapi").get();
@@ -1974,14 +1974,19 @@ export const azifyGateway = onRequest(
           return;
         }
 
+        // Même priorité que shopifyTracking : l'identifiant métier stable
+        // (external_id/order_id) doit primer sur root.id, sinon chaque
+        // resynchronisation Azify crée une nouvelle commande.
         const rawOrderId = String(
-          root.id ??
-          root.orderId ??
+          root.external_id ??
+          root.externalId ??
           root.order_id ??
-          root._id ??
-          root.orderNumber ??
+          root.orderId ??
           root.order_number ??
+          root.orderNumber ??
+          root._id ??
           root.reference ??
+          root.id ??
           `az_${Date.now()}`
         );
         const orderId = rawOrderId.replace(/^#/, "");
@@ -2224,10 +2229,10 @@ export const azifyGateway = onRequest(
           try {
             const teamSnap = await db.collection("workspaces").doc(targetWorkspaceId).collection("teams").doc(assignedTeamId).get();
             const tData = teamSnap.data();
-            let mToken = tData?.metaCapiConfig?.accessToken;
-            if (!mToken && tData?.metaCapiConfig?.enabled) {
+            let mToken = "";
+            if (tData?.metaCapiConfig?.enabled) {
               const secSnap = await db.collection("workspaces").doc(targetWorkspaceId).collection("teams").doc(assignedTeamId).collection("secrets").doc("metaCapi").get();
-              if (secSnap.exists) mToken = secSnap.data()?.accessToken;
+              if (secSnap.exists) mToken = String(secSnap.data()?.accessToken || "").trim();
             }
             const pId = incomingPixelId || tData?.metaCapiConfig?.pixelId;
             const tCode = String(root.capiTestCode || root.capi_test_code || root.testEventCode || tData?.metaCapiConfig?.testEventCode || "").trim();

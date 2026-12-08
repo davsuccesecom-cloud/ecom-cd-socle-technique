@@ -602,15 +602,20 @@ export const shopifyWebhook = onRequest(
             ? orderPayload.payload
             : (orderPayload || {});
 
-      // Extraction résiliente de l'ID de commande : aucun rejet 400
+      // Extraction résiliente de l'ID de commande : aucun rejet 400.
+      // PRIORITÉ À L'IDENTIFIANT MÉTIER STABLE (external_id / order_id) :
+      // Azify envoie external_id = orderId stable. Utiliser root.id en premier
+      // recréait une commande à chaque resynchronisation (doublons techniques).
       const rawOrderId = String(
-        root.id ??
-        root.orderId ??
+        root.external_id ??
+        root.externalId ??
         root.order_id ??
-        root._id ??
-        root.orderNumber ??
+        root.orderId ??
         root.order_number ??
+        root.orderNumber ??
+        root._id ??
         root.reference ??
+        root.id ??
         root.name ??
         `ord_${Date.now()}`
       );

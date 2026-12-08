@@ -439,6 +439,34 @@
       "callableTrigger": {},
       "entryPoint": "connectMetaSystemUser"
     },
+    "migrateMetaSecrets": {
+      "availableMemoryMb": null,
+      "timeoutSeconds": null,
+      "minInstances": null,
+      "maxInstances": null,
+      "ingressSettings": null,
+      "concurrency": null,
+      "serviceAccountEmail": null,
+      "vpc": null,
+      "platform": "gcfv2",
+      "labels": {},
+      "callableTrigger": {},
+      "entryPoint": "migrateMetaSecrets"
+    },
+    "connectMetaManual": {
+      "availableMemoryMb": null,
+      "timeoutSeconds": null,
+      "minInstances": null,
+      "maxInstances": null,
+      "ingressSettings": null,
+      "concurrency": null,
+      "serviceAccountEmail": null,
+      "vpc": null,
+      "platform": "gcfv2",
+      "labels": {},
+      "callableTrigger": {},
+      "entryPoint": "connectMetaManual"
+    },
     "disconnectMetaCapi": {
       "availableMemoryMb": null,
       "timeoutSeconds": null,

@@ -44,6 +44,16 @@ export function parseChartSpec(raw: unknown): ChartSpec | null {
 
 export type MessagePart = { kind: 'text'; text: string } | { kind: 'chart'; spec: ChartSpec };
 
+/** Nettoie les balises techniques parasites (<think>, XML, blocs de code non-chart) avant affichage. */
+function sanitizeAiProse(raw: string): string {
+  return raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<\/?(?:think|tool_call|tool_response|system|assistant|user|code|pre|div|span|br)\b[^>]*>/gi, '')
+    .replace(/```(?!chart\b)[a-zA-Z0-9_-]*\s*([\s\S]*?)```/g, (_m, inner: string) => inner.trim())
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /** Découpe une réponse de l'IA en texte et blocs ```chart {...} ```. */
 export function splitMessage(content: string): MessagePart[] {
   const parts: MessagePart[] = [];
@@ -51,7 +61,10 @@ export function splitMessage(content: string): MessagePart[] {
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(content)) !== null) {
-    if (m.index > last) parts.push({ kind: 'text', text: content.slice(last, m.index) });
+    if (m.index > last) {
+      const cleaned = sanitizeAiProse(content.slice(last, m.index));
+      if (cleaned) parts.push({ kind: 'text', text: cleaned });
+    }
     try {
       const spec = parseChartSpec(JSON.parse(m[1]));
       if (spec) parts.push({ kind: 'chart', spec });
@@ -60,12 +73,15 @@ export function splitMessage(content: string): MessagePart[] {
     }
     last = m.index + m[0].length;
   }
-  if (last < content.length) parts.push({ kind: 'text', text: content.slice(last) });
+  if (last < content.length) {
+    const cleaned = sanitizeAiProse(content.slice(last));
+    if (cleaned) parts.push({ kind: 'text', text: cleaned });
+  }
   return parts;
 }
 
 /**
- * À ajouter au prompt système de /api/chat-groq et /api/chat-nvidia.
+ * À ajouter au prompt système de l'assistant DeepSeek.
  * `today` doit être injecté côté serveur (YYYY-MM-DD, UTC), jamais laissé à l'IA.
  */
 export const buildChartPrompt = (today: string) => `

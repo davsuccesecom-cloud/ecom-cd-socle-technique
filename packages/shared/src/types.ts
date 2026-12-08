@@ -24,7 +24,8 @@ export interface Workspace {
 export interface MetaCapiConfig {
   enabled: boolean;
   pixelId: string;
-  accessToken: string;
+  /** Le jeton n'est plus stocké dans le document team (sécurité). */
+  hasAccessToken?: boolean;
   currency?: string;
   testEventCode?: string;
   adAccountId?: string;

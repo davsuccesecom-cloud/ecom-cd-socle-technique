@@ -206,7 +206,7 @@ export interface ModelReply {
 
 /**
  * Boucle : le modèle demande des outils, le serveur les exécute, le modèle conclut.
- * callModel appelle Groq ou NVIDIA (API compatible OpenAI) avec `tools`.
+ * callModel appelle DeepSeek (API compatible OpenAI) avec `tools`.
  * Limitée à 4 tours pour maîtriser coût et durée.
  */
 export async function runWithTools(opts: {

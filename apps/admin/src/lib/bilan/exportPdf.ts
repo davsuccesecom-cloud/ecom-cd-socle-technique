@@ -37,8 +37,8 @@ function dataTable(head: string[], body: (string | number)[][], widths?: (number
       headerRows: 1,
       widths: widths ?? head.map(() => '*'),
       body: [
-        head.map((h, i) => ({ text: h, bold: true, fontSize: 9, fillColor: '#eef2f7', alignment: align?.[i] ?? 'left' })),
-        ...body.map((r) => r.map((c, i) => ({ text: String(c), fontSize: 9.5, alignment: align?.[i] ?? 'left' }))),
+        head.map((h, i) => ({ text: h, bold: true, fontSize: 8.5, fillColor: '#eef2f7', alignment: align?.[i] ?? 'left' })),
+        ...body.map((r) => r.map((c, i) => ({ text: String(c), fontSize: 9, alignment: align?.[i] ?? 'left' }))),
       ],
     },
     layout: tableLayout,
@@ -83,12 +83,13 @@ export function buildPdfDefinition(report: BilanReport, charts: ChartImage[]) {
   const cfg = report.sectionsConfig ?? {
     showKpis: true,
     showProductProfitability: true,
+    showProductAdAudit: true,
     showStockAlerts: true,
     showTreasurySplit: true,
     showEmployees: true,
     showCharts: true,
     showDailyTrends: true,
-    showAiAnalysis: true,
+    showAiAnalysis: false,
   };
 
   content.push({
@@ -115,14 +116,14 @@ export function buildPdfDefinition(report: BilanReport, charts: ChartImage[]) {
   if (report.question) {
     content.push({
       table: { widths: ['*'], body: [[{ text: [{ text: 'Question posée : ', bold: true }, { text: report.question, italics: true }], fontSize: 9.5, fillColor: '#f1f5f9', margin: [10, 7, 10, 7] }]] },
-      layout: { hLineWidth: () => 0, vLineWidth: (i: number) => (i === 0 ? 3 : 0), vLineColor: () => '#6366f1' },
+      layout: { hLineWidth: () => 0, vLineWidth: (i: number) => (i === 0 ? 3 : 0), vLineColor: () => '#059669' },
       margin: [0, 0, 0, 4],
     });
   }
 
   // 1. Chiffres clés (KPIs)
   if (cfg.showKpis && report.kpis.length > 0) {
-    content.push(section('1. Chiffres Clés'));
+    content.push(section('1. Chiffres Clés & Performance COD'));
     const cells: any[] = report.kpis.map((k) => ({
       stack: [
         { text: k.label, fontSize: 8.5, color: MUTED },
@@ -142,10 +143,50 @@ export function buildPdfDefinition(report: BilanReport, charts: ChartImage[]) {
     });
   }
 
+  // Encart Recettes Hors-Suivi (Non Trackées) s'il y en a
+  if (report.untrackedSummary && report.untrackedSummary.totalAmount > 0) {
+    const u = report.untrackedSummary;
+    content.push({
+      table: {
+        widths: ['*'],
+        body: [
+          [
+            {
+              stack: [
+                {
+                  text: `RECETTES HORS-SUIVI DÉCLARÉES (${u.count} entrée${u.count > 1 ? 's' : ''} · ${u.sharePercent} % du CA total)`,
+                  fontSize: 8.5,
+                  bold: true,
+                  color: '#92400e',
+                },
+                {
+                  text: `+${nf(u.totalAmount)} ${report.currency} ajoutés manuellement (ventes directes / hors tracking commandes)`,
+                  fontSize: 11,
+                  bold: true,
+                  color: '#78350f',
+                  margin: [0, 3, 0, 2],
+                },
+                {
+                  text: u.entries.slice(0, 5).map((e) => `${e.source}${e.product ? ` (${e.product})` : ''} : +${nf(e.amount)} ${report.currency}`).join('  ·  '),
+                  fontSize: 8,
+                  color: '#a16207',
+                },
+              ],
+              fillColor: '#fffbeb',
+              margin: [10, 8, 10, 8],
+            },
+          ],
+        ],
+      },
+      layout: { hLineWidth: () => 0.6, vLineWidth: () => 0.6, hLineColor: () => '#fcd34d', vLineColor: () => '#fcd34d' },
+      margin: [0, 2, 0, 8],
+    });
+  }
+
   // 2. Ventilation de Trésorerie (Règle d'or COD 65% / 35%)
   if (cfg.showTreasurySplit && report.treasurySplit) {
     const ts = report.treasurySplit;
-    content.push(section('2. Trésorerie Stratégique COD (Règle 65% / 35%)'));
+    content.push(section(`2. Trésorerie Stratégique COD (Règle ${ts.reinvestmentRate}% / ${ts.dividendRate}%)`));
     content.push({
       table: {
         widths: ['*', '*'],
@@ -177,35 +218,35 @@ export function buildPdfDefinition(report: BilanReport, charts: ChartImage[]) {
     });
   }
 
-  // 3. Bilan Comptable & Marges Nettes par Produit
+  // 3. Bilan Comptable & Marges Nettes par Produit (inclut Reçues, Livrées, Pub & Net Après Pub)
   if (cfg.showProductProfitability && report.products.length > 0) {
-    content.push(section('3. Bilan Comptable & Marges par Produit'));
+    content.push(section('3. Bilan Comptable & Marges Réelles par Produit'));
     const hasDetailedMetrics = report.products.some((p) => p.netMargin !== undefined || p.landedCost !== undefined);
     if (hasDetailedMetrics) {
       content.push(
         dataTable(
-          ['Produit', 'Ventes', 'PV Moyen', 'Coût Rendu', 'CA Total', 'Marge Nette', 'Taux Marge'],
+          ['Produit', 'Cmd Reçues', 'Livrées (Nb)', 'CA Livré', 'Coût Rendu', 'Pub Réelle', 'Net Réel'],
           report.products.map((p) => {
-            const marginStr = p.netMargin !== undefined ? `${p.netMargin > 0 ? '+' : ''}${nf(p.netMargin)} ${report.currency}` : '–';
-            const rateStr = p.marginRate !== undefined ? `${p.marginRate} %` : p.revenue && p.netMargin ? `${Math.round((p.netMargin / p.revenue) * 100)} %` : '–';
+            const netFinal = p.netMarginAfterAds ?? ((p.netMargin ?? 0) - (p.adSpend ?? 0));
+            const marginStr = `${netFinal > 0 ? '+' : ''}${nf(netFinal)} ${report.currency}`;
             return [
               p.name,
+              p.totalOrders !== undefined ? nf(p.totalOrders) : nf(p.sales),
               nf(p.sales),
-              p.sellingPriceAvg ? `${nf(p.sellingPriceAvg)} ${report.currency}` : '–',
+              p.revenue ? `${nf(p.revenue)} ${report.currency}` : `0 ${report.currency}`,
               p.landedCost ? `${nf(p.landedCost)} ${report.currency}` : '–',
-              p.revenue ? `${nf(p.revenue)} ${report.currency}` : '–',
+              p.adSpend ? `${nf(p.adSpend)} ${report.currency}` : `0 ${report.currency}`,
               marginStr,
-              rateStr,
             ];
           }),
-          ['*', 45, 60, 60, 65, 75, 45],
+          ['*', 48, 48, 65, 58, 60, 68],
           ['left', 'right', 'right', 'right', 'right', 'right', 'right']
         )
       );
     } else {
       content.push(
         dataTable(
-          ['Produit', 'Ventes'],
+          ['Produit', 'Livrées (Nb)'],
           report.products.map((p) => [p.name, nf(p.sales)]),
           ['*', 90],
           ['left', 'right']
@@ -214,7 +255,117 @@ export function buildPdfDefinition(report: BilanReport, charts: ChartImage[]) {
     }
   }
 
-  // 4. Vigilance Stocks & Alertes Réapprovisionnement
+  // 3.b Audit Produits, Affluence, Pubs Non Rentables & Support Vision
+  if (cfg.showProductAdAudit && report.productInsights) {
+    const pi = report.productInsights;
+    const hasAnything =
+      pi.highDemand.length > 0 ||
+      pi.winners.length > 0 ||
+      pi.unprofitableAds.length > 0 ||
+      pi.zeroOrderProducts.length > 0 ||
+      pi.visionNotes.length > 0;
+
+    if (hasAnything) {
+      content.push(section('4. Audit Produits, Pubs Non Rentables & Cap Stratégique'));
+
+      if (pi.highDemand.length > 0) {
+        content.push({ text: 'Produits à forte affluence de commandes', fontSize: 10, bold: true, color: '#0f172a', margin: [0, 4, 0, 3] });
+        content.push(
+          dataTable(
+            ['Produit', 'Cmd Reçues', 'Produits Livrés', 'Taux Livraison', 'CA Généré'],
+            pi.highDemand.map((item) => [
+              item.name,
+              nf(item.totalOrders),
+              `${nf(item.deliveredUnits)} pcs`,
+              `${item.deliveryRate} %`,
+              `${nf(item.revenue)} ${report.currency}`,
+            ]),
+            ['*', 58, 65, 62, 85],
+            ['left', 'right', 'right', 'right', 'right']
+          )
+        );
+      }
+
+      if (pi.winners.length > 0) {
+        content.push({ text: 'Produits qui ont marché (Rentables après Pub & Coûts)', fontSize: 10, bold: true, color: '#065f46', margin: [0, 2, 0, 3] });
+        content.push(
+          dataTable(
+            ['Produit Gagnant', 'Livrés', 'CA Réel', 'Dépense Pub', 'Bénéfice Net Réel', 'ROAS'],
+            pi.winners.map((item) => [
+              item.name,
+              `${nf(item.deliveredUnits)} pcs`,
+              `${nf(item.revenue)} ${report.currency}`,
+              `${nf(item.adSpend)} ${report.currency}`,
+              `+${nf(item.netAfterAds)} ${report.currency}`,
+              item.adSpend > 0 ? `${item.roas.toFixed(2)}x` : 'Organique',
+            ]),
+            ['*', 45, 70, 65, 75, 48],
+            ['left', 'right', 'right', 'right', 'right', 'right']
+          )
+        );
+      }
+
+      if (pi.unprofitableAds.length > 0) {
+        content.push({ text: 'ALERTE : Dépenses Pub sur Produits Non Rentables (Chiffres Réels)', fontSize: 10, bold: true, color: '#b91c1c', margin: [0, 2, 0, 3] });
+        content.push(
+          dataTable(
+            ['Produit en Perte', 'Cmd / Livrés', 'CA Réel', 'Dépense Pub', 'Résultat Net Réel', 'Diagnostic'],
+            pi.unprofitableAds.map((item) => [
+              item.name,
+              `${nf(item.totalOrders)} / ${nf(item.deliveredUnits)}`,
+              `${nf(item.revenue)} ${report.currency}`,
+              `${nf(item.adSpend)} ${report.currency}`,
+              `${item.netAfterAds > 0 ? '+' : ''}${nf(item.netAfterAds)} ${report.currency}`,
+              item.reason,
+            ]),
+            ['*', 55, 62, 62, 68, 95],
+            ['left', 'right', 'right', 'right', 'right', 'left']
+          )
+        );
+      }
+
+      if (pi.zeroOrderProducts.length > 0) {
+        content.push({ text: 'Produits enregistrés avec 0 commande sur la période', fontSize: 10, bold: true, color: '#b45309', margin: [0, 2, 0, 3] });
+        content.push(
+          dataTable(
+            ['Produit sans commande', 'Stock dormant', 'Pub engagée', 'Action recommandée'],
+            pi.zeroOrderProducts.map((z) => [
+              z.name,
+              `${nf(z.currentStock)} pcs`,
+              z.adSpend > 0 ? `${nf(z.adSpend)} ${report.currency}` : `0 ${report.currency}`,
+              z.adSpend > 0 ? 'Couper la pub immédiatement' : 'Relancer offre / visuels ou déstocker',
+            ]),
+            ['*', 65, 70, 145],
+            ['left', 'right', 'right', 'left']
+          )
+        );
+      }
+
+      if (pi.visionNotes.length > 0) {
+        content.push({
+          table: {
+            widths: ['*'],
+            body: [
+              [
+                {
+                  stack: [
+                    { text: 'CAP STRATÉGIQUE & SUPPORT À LA VISION DIRECTION', fontSize: 9, bold: true, color: '#0f172a', margin: [0, 0, 0, 4] },
+                    { ul: pi.visionNotes.map((n) => ({ text: n, fontSize: 8.5, color: '#334155' })), margin: [4, 0, 0, 0] },
+                  ],
+                  fillColor: '#f8fafc',
+                  margin: [10, 8, 10, 8],
+                },
+              ],
+            ],
+          },
+          layout: { hLineWidth: () => 0.6, vLineWidth: (i: number) => (i === 0 ? 3 : 0.6), hLineColor: () => LINE, vLineColor: (i: number) => (i === 0 ? '#059669' : LINE) },
+          margin: [0, 2, 0, 10],
+        });
+      }
+    }
+  }
+
+  // 5. Vigilance Stocks & Alertes Réapprovisionnement
   if (cfg.showStockAlerts) {
     const alerts = report.stockAlerts ?? report.products
       .filter((p) => p.currentStock !== undefined)
@@ -237,19 +388,19 @@ export function buildPdfDefinition(report: BilanReport, charts: ChartImage[]) {
       });
 
     if (alerts.length > 0) {
-      content.push(section('4. Stocks à Prévenir & Alertes Rupture'));
+      content.push(section('5. Stocks à Prévenir & Alertes Rupture'));
       content.push(
         dataTable(
           ['Produit', 'Stock Dispo', 'Vente/Jour', 'Autonomie', 'Statut Alerte', 'Besoin Réappro 30j'],
           alerts.map((a) => {
             const statusLabel =
               a.status === 'rupture'
-                ? '🔴 RUPTURE'
+                ? 'RUPTURE'
                 : a.status === 'urgent'
-                ? '⚠️ Moins de 7j'
+                ? 'Moins de 7j'
                 : a.status === 'warning'
-                ? '🟡 Réappro 14j'
-                : '🟢 Stock sain';
+                ? 'Réappro 14j'
+                : 'Stock sain';
             return [
               a.productName,
               `${nf(a.currentStock)} pcs`,
@@ -266,9 +417,9 @@ export function buildPdfDefinition(report: BilanReport, charts: ChartImage[]) {
     }
   }
 
-  // 5. Graphiques & Courbes
+  // 6. Graphiques & Courbes
   if (cfg.showCharts && charts.length > 0) {
-    content.push(section('5. Graphiques & Courbes'));
+    content.push(section('6. Graphiques & Courbes'));
     for (const c of charts) {
       content.push({
         unbreakable: true,
@@ -278,7 +429,7 @@ export function buildPdfDefinition(report: BilanReport, charts: ChartImage[]) {
     }
   }
 
-  // 6. Performance Équipes Terrain (Closeuses & Livreurs)
+  // 7. Performance Équipes Terrain (Closeuses & Livreurs)
   if (cfg.showEmployees && report.employees.length > 0) {
     const closeuses = report.employees.filter((e) => e.role === 'closeuse');
     const livreurs = report.employees.filter((e) => e.role === 'livreur');
@@ -287,7 +438,7 @@ export function buildPdfDefinition(report: BilanReport, charts: ChartImage[]) {
       return r === null ? '–' : `${Math.round(r * 100)} %`;
     };
     if (closeuses.length || livreurs.length) {
-      content.push(section('6. Performance Équipe Terrain'));
+      content.push(section('7. Performance Équipe Terrain'));
     }
     if (closeuses.length) {
       content.push({ text: 'Closeuses (Confirmation)', fontSize: 10, bold: true, color: '#334155', margin: [0, 4, 0, 2] });
@@ -313,9 +464,9 @@ export function buildPdfDefinition(report: BilanReport, charts: ChartImage[]) {
     }
   }
 
-  // 7. Évolution Chronologique Journalière
+  // 8. Évolution Chronologique Journalière
   if (cfg.showDailyTrends && report.days && report.days.length > 0) {
-    content.push(section('7. Évolution Journalière'));
+    content.push(section('8. Évolution Journalière'));
     content.push(
       dataTable(
         ['Date', 'CA Livré', 'Livrées', 'Rejetées', 'Injoignables'],
@@ -332,9 +483,9 @@ export function buildPdfDefinition(report: BilanReport, charts: ChartImage[]) {
     );
   }
 
-  // 8. Analyse Stratégique de l'Assistant IA
+  // 9. Analyse & Notes Comptables (optionnel)
   if (cfg.showAiAnalysis && report.analysisMarkdown) {
-    content.push(section('8. Audit Stratégique & Analyse de Direction'));
+    content.push(section('9. Notes Comptables & Audit'));
     content.push(...parseMarkdown(report.analysisMarkdown).map(blockToPdf));
   }
 
@@ -345,30 +496,52 @@ export function buildPdfDefinition(report: BilanReport, charts: ChartImage[]) {
     pageMargins: [40, 44, 40, 52],
     defaultStyle: { font: 'Roboto', fontSize: 10, color: INK, lineHeight: 1.25 },
     styles: {
-      h2: { fontSize: 13, bold: true, color: '#0f172a' },
-      h3: { fontSize: 11, bold: true, color: '#334155' },
+      h2: { fontSize: 12.5, bold: true, color: '#0f172a' },
+      h3: { fontSize: 10.5, bold: true, color: '#334155' },
     },
     footer: (current: number, total: number) => ({
       columns: [
-        { text: `Ecom COD  ·  ${report.team}  ·  ${report.periodLabel}`, fontSize: 8, color: MUTED },
+        { text: `WariTrack  ·  ${report.team}  ·  ${report.periodLabel}`, fontSize: 8, color: MUTED },
         { text: `${current} / ${total}`, fontSize: 8, color: MUTED, alignment: 'right' },
       ],
       margin: [40, 18, 40, 0],
     }),
     content,
-    info: { title: `${report.title} - ${report.team} - ${report.periodLabel}`, author: 'Ecom COD' },
+    info: { title: `${report.title} - ${report.team} - ${report.periodLabel}`, author: 'WariTrack' },
   };
 }
 
-/** Navigateur : charge pdfmake à la demande (≈ 1 Mo) uniquement au clic sur « Exporter ». */
+/** Navigateur : charge pdfmake 0.3.x à la demande et gère getBlob() Promesse OU callback sans jamais bloquer. */
 export async function exportPdf(report: BilanReport, charts: ChartImage[]): Promise<Blob> {
   const pm: any = await import('pdfmake/build/pdfmake');
   const fonts: any = await import('pdfmake/build/vfs_fonts');
   const pdfMake = pm.default ?? pm;
-  const vfs = fonts.default?.pdfMake?.vfs ?? fonts.pdfMake?.vfs ?? fonts.default ?? fonts;
-  if (typeof pdfMake.addVirtualFileSystem === 'function') pdfMake.addVirtualFileSystem(vfs);
-  else pdfMake.vfs = vfs;
+  const rawVfs = fonts.default?.pdfMake?.vfs ?? fonts.pdfMake?.vfs ?? fonts.default ?? fonts;
+  const vfs =
+    rawVfs && typeof rawVfs === 'object' && 'Roboto-Regular.ttf' in rawVfs
+      ? rawVfs
+      : rawVfs?.default && 'Roboto-Regular.ttf' in rawVfs.default
+        ? rawVfs.default
+        : rawVfs;
+
+  if (typeof pdfMake.addVirtualFileSystem === 'function') {
+    pdfMake.addVirtualFileSystem(vfs);
+  } else {
+    pdfMake.vfs = vfs;
+  }
+
   const def = buildPdfDefinition(report, charts);
   const doc = pdfMake.createPdf(def);
-  return new Promise((resolve) => doc.getBlob((b: Blob) => resolve(b)));
+
+  // pdfmake 0.3.x retourne directement une Promise<Blob> sur getBlob() (ou getBuffer())
+  if (typeof doc.getBlob === 'function') {
+    const res = doc.getBlob();
+    if (res && typeof res.then === 'function') {
+      return await res;
+    }
+    return await new Promise<Blob>((resolve) => doc.getBlob((b: Blob) => resolve(b)));
+  }
+
+  const buffer = await doc.getBuffer();
+  return new Blob([buffer], { type: 'application/pdf' });
 }
