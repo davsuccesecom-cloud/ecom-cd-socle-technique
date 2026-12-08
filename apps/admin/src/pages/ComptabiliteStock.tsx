@@ -1493,8 +1493,8 @@ export default function ComptabiliteStock({
         <div className="border-b border-surface-border px-4 py-3 sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             {/* Gauche : Onglets direct Grand Livre / Produits (Élimine le double titre) */}
-            <div className="flex items-center gap-2.5">
-              <div className="inline-flex items-center rounded-xl border border-surface-border bg-surface p-1 text-xs">
+            <div className="flex max-w-full items-center gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:pb-0">
+              <div className="inline-flex shrink-0 items-center rounded-xl border border-surface-border bg-surface p-1 text-xs">
                 <button
                   type="button"
                   onClick={() => {
@@ -2298,10 +2298,10 @@ export default function ComptabiliteStock({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="h-full w-full max-w-2xl overflow-y-auto border-l border-surface-border bg-surface-raised p-6 shadow-2xl space-y-6"
+            className="h-full w-full max-w-2xl space-y-6 overflow-y-auto border-l border-surface-border bg-surface-raised p-4 shadow-2xl sm:p-6"
           >
             {/* Header Fiche */}
-            <div className="flex items-start justify-between border-b border-surface-border pb-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-surface-border pb-4">
               <div>
                 <div className="flex items-center gap-2">
                   <span className="rounded bg-brand text-white px-2 py-0.5 text-xs font-bold">
