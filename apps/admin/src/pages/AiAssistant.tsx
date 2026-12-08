@@ -458,6 +458,18 @@ export default function AiAssistant({
             ]
           : [],
         manualAdSpend: realAdSpend,
+        productSnapshot: (context.productsFinancial || []).map((p) => ({
+          name: p.productName,
+          ordersReceived: p.totalSold,
+          deliveredUnits: p.deliveredUnits,
+          revenue: p.revenue,
+          landedCost: p.landedCost,
+          adSpend: p.metaAdSpend || 0,
+          netProfit: p.totalNetMargin,
+          campaignName: p.metaCampaign,
+          stockRemaining: p.currentStock,
+          deliveryRate: p.totalSold > 0 ? Math.round((p.deliveredUnits / p.totalSold) * 100) : 0,
+        })),
         aiNotes: msg.content.slice(0, 350) + "...",
         certifiedBy: "ai_director",
       });

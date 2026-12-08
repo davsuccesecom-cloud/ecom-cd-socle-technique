@@ -8,6 +8,7 @@ import {
   getDocs,
   onSnapshot,
   setDoc,
+  updateDoc,
 } from "firebase/firestore";
 import {
   formatCurrency,
@@ -63,6 +64,7 @@ import {
 } from "lucide-react";
 import { type Period, periodLabel, periodRangeMs } from "../components/PeriodSelector";
 import ExportMenu from "../components/ExportMenu";
+import ClosureAiChat from "../components/ClosureAiChat";
 import { makeKpis, type BilanReport, type BilanProduct, type BilanProductInsights, type BilanUntrackedSummary } from "../lib/bilan/types";
 import {
   type AccountingLedgerEntry,
@@ -312,6 +314,26 @@ export default function ComptabiliteStock({
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  const handleDisableProduct = async (stockId: string | undefined, productName: string) => {
+    if (!stockId) {
+      showToast("Ce produit n'a pas de fiche stock locale à désactiver.");
+      return;
+    }
+    if (!window.confirm(`Désactiver « ${productName} » du catalogue actif ? Il restera dans l'historique.`)) {
+      return;
+    }
+    try {
+      await updateDoc(doc(getDb(), "workspaces", workspaceId, "stocks", stockId), {
+        archived: true,
+        disabledAt: Date.now(),
+      });
+      showToast(`Produit « ${productName} » désactivé du catalogue.`);
+    } catch (err) {
+      console.warn("Désactivation produit :", err);
+      showToast("Impossible de désactiver ce produit.");
+    }
+  };
+
   // 1. Chargement du Grand Livre et des Recettes Hors-Suivi
   useEffect(() => {
     if (!workspaceId) return;
@@ -341,7 +363,7 @@ export default function ComptabiliteStock({
         const list: ProductStock[] = [];
         snap.forEach((d) => {
           const data = d.data() as any;
-          if (!data.isLedgerEntry && !data.isUntrackedRevenue) {
+          if (!data.isLedgerEntry && !data.isUntrackedRevenue && !data.archived) {
             list.push({ id: d.id, ...data });
           }
         });
@@ -889,9 +911,37 @@ export default function ComptabiliteStock({
     setClosureSubmitting(true);
     try {
       const adSpend = Number(closureAdSpendInput) || 0;
+      const effectivePeriod: Period = period || { type: "preset", value: "semaine" };
       const periodTitle =
         closurePeriodName.trim() ||
-        `Clôture ${activeTeam?.name || "Globale"} · ${new Date().toLocaleDateString("fr-FR")}`;
+        `Clôture ${activeTeam?.name || "Globale"} · ${periodLabel(effectivePeriod)}`;
+      const selectedRange = periodRangeMs(effectivePeriod);
+      const snapshot = productsFinancialList.map((p) => {
+        const perfStatus =
+          p.ordersReceivedInPeriod === 0
+            ? ("no_orders" as const)
+            : p.netProfitAfterAds < 0 || (p.adSpendInPeriod > 0 && p.unitsDeliveredInPeriod === 0)
+              ? ("unprofitable_ad" as const)
+              : p.netProfitAfterAds > 0 && p.unitsDeliveredInPeriod > 0
+                ? ("winner" as const)
+                : p.ordersReceivedInPeriod >= 5
+                  ? ("surge" as const)
+                  : ("neutral" as const);
+        return {
+          stockId: p.stockDoc?.id,
+          name: p.productName,
+          ordersReceived: p.ordersReceivedInPeriod,
+          deliveredUnits: p.unitsDeliveredInPeriod,
+          revenue: p.revenueInPeriod,
+          landedCost: p.landedCost,
+          adSpend: p.adSpendInPeriod,
+          netProfit: p.netProfitAfterAds,
+          campaignName: p.metaCampaignName,
+          stockRemaining: p.currentStock,
+          deliveryRate: p.deliveryRatePercent,
+          performanceStatus: perfStatus,
+        };
+      });
 
       const metaCampaigns: MetaCampaignSpend[] = closureCampaignName.trim()
         ? [
@@ -909,8 +959,9 @@ export default function ComptabiliteStock({
         orders: filteredOrders,
         team: activeTeam,
         periodLabel: periodTitle,
-        fromTs: Date.now() - 7 * 86400000,
-        toTs: Date.now(),
+        fromTs: selectedRange.start,
+        toTs: selectedRange.end,
+        productSnapshot: snapshot,
         manualAdSpend: adSpend,
         metaCampaigns,
         untrackedRevenue: closureIncludeUntracked ? scopedUntracked : 0,
@@ -2165,13 +2216,16 @@ export default function ComptabiliteStock({
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setActiveDetailEntry(null)}
-                className="rounded-lg border border-surface-border p-2 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
+              <div className="flex items-center gap-2">
+                <ClosureAiChat entry={activeDetailEntry} />
+                <button
+                  type="button"
+                  onClick={() => setActiveDetailEntry(null)}
+                  className="rounded-lg border border-surface-border p-2 text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
             </div>
 
             {/* Bilan Synthétique Net */}
@@ -2209,6 +2263,114 @@ export default function ComptabiliteStock({
                   {activeDetailEntry.netMarginPercent} % de marge
                 </span>
               </div>
+            </div>
+
+            {/* Produits & période figés dans la clôture */}
+            <div className="rounded-xl border border-surface-border bg-surface p-4">
+              <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                    Produits de cette clôture
+                  </h4>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    Période comptable :{" "}
+                    {new Date(activeDetailEntry.fromTs).toLocaleDateString("fr-FR")} →{" "}
+                    {new Date(activeDetailEntry.toTs).toLocaleDateString("fr-FR")}
+                  </p>
+                </div>
+                <span className="rounded-full border border-surface-border bg-surface-raised px-2.5 py-1 text-[10px] font-semibold text-slate-500">
+                  {activeDetailEntry.productSnapshot?.length || 0} produit(s)
+                </span>
+              </div>
+
+              {activeDetailEntry.productSnapshot && activeDetailEntry.productSnapshot.length > 0 ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-[11px]">
+                    <thead>
+                      <tr className="border-b border-surface-border text-slate-500">
+                        <th className="py-2 pr-3 font-medium">Produit</th>
+                        <th className="py-2 pr-3 font-medium">Livrés</th>
+                        <th className="py-2 pr-3 font-medium">CA</th>
+                        <th className="py-2 pr-3 font-medium">Stock</th>
+                        <th className="py-2 pr-3 font-medium">Pub</th>
+                        <th className="py-2 pr-3 font-medium">Marge</th>
+                        <th className="py-2 pr-3 font-medium">Statut</th>
+                        <th className="py-2 text-right font-medium">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-surface-border">
+                      {activeDetailEntry.productSnapshot.map((p, idx) => {
+                        const isBad = p.netProfit < 0;
+                        const statusLabel =
+                          p.performanceStatus === "winner"
+                            ? "Rentable"
+                            : p.performanceStatus === "unprofitable_ad"
+                              ? "Pub à perte"
+                              : p.performanceStatus === "no_orders"
+                                ? "0 commande"
+                                : p.performanceStatus === "surge"
+                                  ? "Forte demande"
+                                  : "Neutre";
+                        return (
+                          <tr key={`${p.name}-${idx}`}>
+                            <td className="max-w-[220px] py-2 pr-3">
+                              <p className="truncate font-semibold text-slate-800 dark:text-slate-200">{p.name}</p>
+                              {p.campaignName && (
+                                <p className="truncate text-[10px] text-slate-500">{p.campaignName}</p>
+                              )}
+                            </td>
+                            <td className="py-2 pr-3 tabular-nums text-slate-600 dark:text-slate-300">{p.deliveredUnits}</td>
+                            <td className="py-2 pr-3 tabular-nums font-semibold text-slate-800 dark:text-slate-200">
+                              {p.revenue.toLocaleString("fr-FR")}
+                            </td>
+                            <td className="py-2 pr-3 tabular-nums text-slate-600 dark:text-slate-300">{p.stockRemaining}</td>
+                            <td className="py-2 pr-3 tabular-nums text-slate-600 dark:text-slate-300">
+                              {p.adSpend > 0 ? p.adSpend.toLocaleString("fr-FR") : "—"}
+                            </td>
+                            <td className={`py-2 pr-3 tabular-nums font-bold ${isBad ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+                              {p.netProfit >= 0 ? "+" : ""}
+                              {p.netProfit.toLocaleString("fr-FR")}
+                            </td>
+                            <td className="py-2 pr-3">
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                  p.performanceStatus === "winner"
+                                    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                                    : p.performanceStatus === "unprofitable_ad"
+                                      ? "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300"
+                                      : p.performanceStatus === "no_orders"
+                                        ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                                        : "bg-surface-raised text-slate-500"
+                                }`}
+                              >
+                                {statusLabel}
+                              </span>
+                            </td>
+                            <td className="py-2 text-right">
+                              {p.stockId ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDisableProduct(p.stockId, p.name)}
+                                  className="rounded-lg border border-surface-border px-2 py-1 text-[10px] font-semibold text-slate-500 transition hover:border-rose-300 hover:text-rose-600"
+                                >
+                                  Désactiver
+                                </button>
+                              ) : (
+                                <span className="text-[10px] text-slate-400">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="rounded-lg border border-dashed border-surface-border bg-surface-raised px-3 py-4 text-center text-[11px] text-slate-500">
+                  Aucun snapshot produit n'a été enregistré pour cette clôture. Les prochaines clôtures
+                  incluront automatiquement les produits, stocks, pubs et marges de la période.
+                </p>
+              )}
             </div>
 
             {/* Alerte & Détecteur de Crash / Amélioration (100% Solide opaque) */}

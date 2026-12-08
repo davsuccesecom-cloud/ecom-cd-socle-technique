@@ -24,6 +24,21 @@ export interface UntrackedRevenueEntry {
   createdAt: number;
 }
 
+export interface LedgerProductSnapshot {
+  stockId?: string;
+  name: string;
+  ordersReceived: number;
+  deliveredUnits: number;
+  revenue: number;
+  landedCost: number;
+  adSpend: number;
+  netProfit: number;
+  campaignName?: string;
+  stockRemaining: number;
+  deliveryRate: number;
+  performanceStatus?: "winner" | "unprofitable_ad" | "no_orders" | "neutral" | "surge";
+}
+
 export interface AccountingLedgerEntry {
   id: string;
   monthKey: string; // "2026-11"
@@ -92,6 +107,10 @@ export interface AccountingLedgerEntry {
     netProfit: number;
     deliveredCount: number;
   }[];
+
+  // Snapshot figé des produits au moment de la clôture (le bilan ne doit pas
+  // changer quand le catalogue évolue plus tard).
+  productSnapshot?: LedgerProductSnapshot[];
 
   // Métadonnées d'audit
   certifiedBy: "manual_closure" | "ai_director" | "system";
@@ -333,6 +352,7 @@ export function generateClosureFromOrders(params: {
   untrackedRevenue?: number;
   untrackedRevenueCount?: number;
   stockMap?: Map<string, ProductStock>;
+  productSnapshot?: LedgerProductSnapshot[];
   aiNotes?: string;
   certifiedBy?: "manual_closure" | "ai_director" | "system";
 }): AccountingLedgerEntry {
@@ -347,6 +367,7 @@ export function generateClosureFromOrders(params: {
     untrackedRevenue = 0,
     untrackedRevenueCount = 0,
     stockMap = new Map(),
+    productSnapshot,
     aiNotes,
     certifiedBy = "manual_closure",
   } = params;
@@ -507,6 +528,7 @@ export function generateClosureFromOrders(params: {
     auditStatus,
     auditAlertMessage,
     dailyTrajectory: [],
+    productSnapshot,
     certifiedBy,
     aiNotes,
     createdAt: Date.now(),
