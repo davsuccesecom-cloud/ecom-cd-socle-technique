@@ -204,8 +204,8 @@ export default function Parametres({ workspaceId, team, teams = [], orders = [] 
 
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-6">
-      {/* 2. Barre de Catégories de Niveau 1 (Grille 3 volets équilibrée & nette) */}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+      {/* 2. Barre de Catégories de Niveau 1 (scroll horizontal mobile, grille desktop) */}
+      <div className="-mx-1 flex snap-x gap-2.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 sm:pb-0">
         {CATEGORIES.map((cat) => {
           const Icon = cat.icon;
           const isActiveCat = activeCategory === cat.id;
@@ -214,7 +214,7 @@ export default function Parametres({ workspaceId, team, teams = [], orders = [] 
               key={cat.id}
               type="button"
               onClick={() => handleSelectCategory(cat.id)}
-              className={`group relative flex min-h-[58px] items-center justify-between rounded-2xl border p-3.5 text-left transition-all cursor-pointer ${
+              className={`group relative flex min-h-[58px] min-w-[230px] snap-start items-center justify-between rounded-2xl border p-3.5 text-left transition-all cursor-pointer sm:min-w-0 ${
                 isActiveCat
                   ? "border-brand bg-brand-light/40 dark:bg-brand/10 shadow-xs ring-1 ring-brand/30"
                   : "border-surface-border bg-surface-raised hover:border-slate-400 dark:hover:border-slate-600 hover:bg-surface"
@@ -256,7 +256,7 @@ export default function Parametres({ workspaceId, team, teams = [], orders = [] 
 
       {/* 3. Barre des Sous-Onglets (Niveau 2 tactile) */}
       <div className="rounded-2xl border border-surface-border bg-surface-raised p-2 shadow-xs">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="-mx-1 flex snap-x items-center gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
           {currentCategoryTabs.map((tab) => {
             const Icon = tab.icon;
             const isTabActive = activeTab === tab.id;
@@ -265,7 +265,7 @@ export default function Parametres({ workspaceId, team, teams = [], orders = [] 
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex min-h-[46px] flex-1 sm:flex-initial items-center justify-center sm:justify-start gap-2.5 rounded-xl px-4 py-2 text-xs font-bold transition-all cursor-pointer ${
+                className={`flex min-h-[46px] shrink-0 snap-start items-center justify-center gap-2.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all cursor-pointer sm:flex-initial sm:justify-start sm:px-4 ${
                   isTabActive
                     ? "bg-brand text-white shadow-xs ring-1 ring-brand/40"
                     : "text-slate-700 dark:text-slate-300 hover:bg-surface hover:text-slate-900 dark:hover:text-white border border-transparent"

@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   LayoutDashboard,
   ShoppingBag,
+  Calculator,
   FileBarChart2,
   BarChart3,
   Layers,
@@ -29,6 +30,7 @@ const PRIMARY_KEYS = ["overview", "orders", "caisse", "settings"];
 
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   overview: LayoutDashboard,
+  comptabilite: Calculator,
   orders: ShoppingBag,
   ai_assistant: FileBarChart2,
   performance: BarChart3,
@@ -99,7 +101,7 @@ export default function MobileNav({
           <div className="absolute inset-0 bg-black/70 backdrop-blur-xs" />
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full rounded-t-3xl border-t border-surface-border bg-surface-raised p-4 pb-[max(env(safe-area-inset-bottom),20px)] shadow-2xl animate-in slide-in-from-bottom-6 duration-200"
+            className="relative max-h-[85vh] w-full overflow-y-auto overscroll-contain rounded-t-3xl border-t border-surface-border bg-surface-raised p-4 pb-[max(env(safe-area-inset-bottom),20px)] shadow-2xl animate-in slide-in-from-bottom-6 duration-200"
           >
             <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-surface-border" />
 
