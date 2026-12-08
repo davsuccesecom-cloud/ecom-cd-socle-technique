@@ -133,7 +133,10 @@ ${buildEntryContext(entry)}`;
   }
 
   return (
-    <div className="fixed bottom-4 left-4 z-[80] flex h-[520px] w-[calc(100vw-2rem)] max-w-[420px] flex-col overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-2xl dark:border-emerald-900 dark:bg-surface-raised">
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className="fixed bottom-4 left-4 z-[80] flex h-[520px] w-[calc(100vw-2rem)] max-w-[420px] flex-col overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-2xl dark:border-emerald-900 dark:bg-surface-raised"
+    >
       {/* Barre verte légère */}
       <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-emerald-50 via-emerald-100/70 to-white px-4 py-3 dark:from-emerald-950 dark:via-emerald-900/40 dark:to-surface-raised">
         <div className="flex min-w-0 items-center gap-2.5">

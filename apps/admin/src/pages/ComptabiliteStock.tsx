@@ -1242,7 +1242,110 @@ export default function ComptabiliteStock({
       currency: entry.currency,
     });
 
-    const { bilanProducts, productInsights, untrackedSummary } = buildProductInsightsAndSummary(entry.revenue);
+    const currentInsights = buildProductInsightsAndSummary(entry.revenue);
+    const untrackedSummary = currentInsights.untrackedSummary;
+
+    // Si la clôture possède un snapshot figé, l'export doit refléter EXACTEMENT
+    // la période clôturée, pas le catalogue actuel.
+    let bilanProducts = currentInsights.bilanProducts;
+    let productInsights = currentInsights.productInsights;
+    if (entry.productSnapshot && entry.productSnapshot.length > 0) {
+      const snapshot = entry.productSnapshot;
+      const toAudit = (p: (typeof snapshot)[number]): any => ({
+        name: p.name,
+        totalOrders: p.ordersReceived,
+        deliveredUnits: p.deliveredUnits,
+        deliveryRate: p.deliveryRate,
+        revenue: p.revenue,
+        totalDirectCost: p.landedCost * p.deliveredUnits,
+        adSpend: p.adSpend,
+        netAfterAds: p.netProfit,
+        roas: p.adSpend > 0 ? Number((p.revenue / p.adSpend).toFixed(2)) : 0,
+        campaignName: p.campaignName,
+        reason: "",
+      });
+
+      bilanProducts = snapshot.map((p) => ({
+        name: p.name,
+        sales: p.deliveredUnits,
+        totalOrders: p.ordersReceived,
+        rejectedOrders: Math.max(0, p.ordersReceived - p.deliveredUnits),
+        deliveryRate: p.deliveryRate,
+        revenue: p.revenue,
+        landedCost: p.landedCost,
+        adSpend: p.adSpend,
+        adCampaignName: p.campaignName,
+        netMargin: p.netProfit,
+        netMarginAfterAds: p.netProfit,
+        netMarginUnit: p.deliveredUnits > 0 ? Math.round(p.netProfit / p.deliveredUnits) : 0,
+        marginRate: p.revenue > 0 ? Math.round((p.netProfit / p.revenue) * 100) : 0,
+        roas: p.adSpend > 0 ? Number((p.revenue / p.adSpend).toFixed(2)) : 0,
+        performanceStatus: p.performanceStatus,
+        currentStock: p.stockRemaining,
+      }));
+
+      const highDemand = [...snapshot]
+        .filter((p) => p.ordersReceived > 0)
+        .sort((a, b) => b.ordersReceived - a.ordersReceived)
+        .slice(0, 6)
+        .map((p) => ({
+          ...toAudit(p),
+          reason: `${p.ordersReceived} cmd reçues · ${p.deliveredUnits} livrés (${p.deliveryRate}%)`,
+        }));
+      const winners = snapshot
+        .filter((p) => p.deliveredUnits > 0 && p.netProfit > 0)
+        .sort((a, b) => b.netProfit - a.netProfit)
+        .map((p) => ({
+          ...toAudit(p),
+          reason: `Rentable : +${p.netProfit.toLocaleString("fr-FR")} ${entry.currency} net réel`,
+        }));
+      const unprofitableAds = snapshot
+        .filter((p) => p.netProfit < 0 || (p.adSpend > 0 && p.deliveredUnits === 0))
+        .sort((a, b) => a.netProfit - b.netProfit)
+        .map((p) => ({
+          ...toAudit(p),
+          reason:
+            p.deliveredUnits === 0
+              ? `${p.ordersReceived} cmd mais 0 livrée — ${p.adSpend.toLocaleString("fr-FR")} ${entry.currency} de pub à perte`
+              : `Déficit réel ${p.netProfit.toLocaleString("fr-FR")} ${entry.currency} (Pub ${p.adSpend.toLocaleString("fr-FR")})`,
+        }));
+      const zeroOrderProducts = snapshot
+        .filter((p) => p.ordersReceived === 0)
+        .map((p) => ({
+          name: p.name,
+          currentStock: p.stockRemaining,
+          adSpend: p.adSpend,
+          campaignName: p.campaignName,
+        }));
+
+      const visionNotes: string[] = [];
+      if (unprofitableAds.length) {
+        const waste = unprofitableAds.reduce((s, p) => s + p.adSpend, 0);
+        const loss = unprofitableAds.reduce((s, p) => s + Math.min(0, p.netAfterAds), 0);
+        visionNotes.push(
+          `Couper ou corriger ${unprofitableAds.length} produit(s) non rentable(s) : ${waste.toLocaleString("fr-FR")} ${entry.currency} de pub pour ${loss.toLocaleString("fr-FR")} de perte nette.`
+        );
+      }
+      if (winners.length) {
+        visionNotes.push(
+          `Produit moteur : « ${winners[0].name} » (+${winners[0].netAfterAds.toLocaleString("fr-FR")} ${entry.currency} net).`
+        );
+      }
+      if (zeroOrderProducts.length) {
+        visionNotes.push(`${zeroOrderProducts.length} produit(s) sans commande sur la période.`);
+      }
+      if (!visionNotes.length) {
+        visionNotes.push("Catalogue sain sur la période clôturée.");
+      }
+
+      productInsights = {
+        highDemand,
+        winners,
+        unprofitableAds,
+        zeroOrderProducts,
+        visionNotes,
+      };
+    }
 
     const stockAlerts = productsFinancialList.map((p) => ({
       productName: p.productName,
