@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { doc, updateDoc } from "firebase/firestore";
+import { getFunctions, httpsCallable } from "firebase/functions";
 import {
   getDb,
   ConfirmDialog,
@@ -363,7 +364,10 @@ export default function Parametres({ workspaceId, team, teams = [], orders = [] 
 
         {activeTab === "metacapi" && (
           team ? (
-            <MetaCapiConnector workspaceId={workspaceId} team={team} allTeams={teams} />
+            <div className="space-y-4">
+              <MetaCapiConnector workspaceId={workspaceId} team={team} allTeams={teams} />
+              <MetaSecretMigrationCard />
+            </div>
           ) : (
             <EmptyTeamNotice />
           )
@@ -1170,6 +1174,54 @@ function PhoneExportManager({ team, orders }: { team: Team | null; orders: Order
           </table>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Sécurité Meta : déplace les anciens jetons stockés dans le document team
+ * (lisible par les employés) vers teams/{id}/secrets/metaCapi.
+ */
+function MetaSecretMigrationCard() {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const migrate = async () => {
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const fn = httpsCallable(getFunctions(), "migrateMetaSecrets");
+      const res = await fn({});
+      const data = res.data as { migrated?: number; message?: string };
+      setMessage(data.message || `${data.migrated || 0} jeton(s) sécurisé(s).`);
+    } catch (err: any) {
+      setError(err?.message || "Migration impossible.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl border border-surface-border bg-surface-raised p-5 space-y-3">
+      <div>
+        <h3 className="text-sm font-semibold text-slate-200">Sécurité des jetons Meta</h3>
+        <p className="mt-1 text-xs text-slate-400">
+          Déplace les anciens jetons Meta encore présents dans le document équipe vers le
+          coffre-fort serveur, invisible des closeuses et livreurs.
+        </p>
+      </div>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={migrate}
+        className="w-full rounded-xl border border-surface-border py-2 text-xs font-medium text-slate-200 hover:bg-surface transition disabled:opacity-50"
+      >
+        {busy ? "Migration en cours..." : "Sécuriser les anciens jetons Meta"}
+      </button>
+      {message && <p className="text-xs text-emerald-400">{message}</p>}
+      {error && <p className="text-xs text-rose-400">{error}</p>}
     </div>
   );
 }
