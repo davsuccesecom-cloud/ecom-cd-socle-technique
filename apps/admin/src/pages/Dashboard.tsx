@@ -511,6 +511,7 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
       />
 
       {/* Mobile Top Bar */}
+      {page !== "zone_intelligence" && (
       <div className="sticky top-0 z-30 flex items-center justify-between border-b border-surface-border bg-surface/95 px-4 py-2.5 backdrop-blur-md md:hidden">
         <div className="flex items-center gap-2">
           <WariTrackLogo
@@ -541,20 +542,24 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
           />
         </div>
       </div>
+      )}
 
-      <main className="min-w-0 flex-1 px-4 py-5 pb-24 md:px-6 md:py-4 md:pb-8">
+      <main className={`min-w-0 flex-1 ${page === "zone_intelligence" ? "h-[calc(100vh-64px)] overflow-hidden p-0 md:h-screen" : "px-4 py-5 pb-24 md:px-6 md:py-4 md:pb-8"}`}>
+        {page !== "zone_intelligence" && (
         <ControlTower
           workspaceId={workspaceId}
           alerts={controlTowerAlerts}
           counts={controlTowerCounts}
           onNavigate={(nextPage) => setPage(nextPage)}
         />
-        {(pushPermission === "default" || pushPermission === "denied") && (
+        )}
+        {page !== "zone_intelligence" && (pushPermission === "default" || pushPermission === "denied") && (
           <div className="mb-3">
             <PushPermissionPrompt permission={pushPermission} onRequest={requestPushPermission} />
           </div>
         )}
         {/* Global Top Header Bar : Équilibré et structuré, recherche en haut avant raccourcis */}
+        {page !== "zone_intelligence" && (
         <header
           className={`border-b border-surface-border ${
             page === "ai_assistant" ? "mb-2 pb-2.5" : "mb-4 pb-3.5 space-y-3"
@@ -669,6 +674,7 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
             </div>
           )}
         </header>
+        )}
 
         {/* WIZARD ONBOARDING OBLIGATOIRE TANT QU'AUCUNE ÉQUIPE N'EST CRÉÉE (PAS DE SKIP VERS UN COCKPIT VIDE) */}
         {teams.length === 0 && !teamsLoading && (

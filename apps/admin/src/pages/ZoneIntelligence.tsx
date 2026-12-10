@@ -392,14 +392,14 @@ export default function ZoneIntelligence({
 
   if (!ready) {
     return (
-      <div className="flex h-[calc(100vh-190px)] min-h-[680px] items-center justify-center rounded-2xl border border-surface-border bg-surface-raised text-sm text-slate-400">
+      <div className="flex h-full min-h-[400px] items-center justify-center bg-surface text-sm text-slate-400">
         Préparation des zones et des limites réelles…
       </div>
     );
   }
 
   return (
-    <div className="h-[calc(100vh-190px)] min-h-[680px] w-full overflow-hidden rounded-2xl border border-surface-border bg-surface-raised">
+    <div className="h-full w-full overflow-hidden">
       <iframe
         key={frameKey}
         ref={iframeRef}

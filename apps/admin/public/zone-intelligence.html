@@ -374,6 +374,16 @@
       padding: 7px 12px; border: 1px solid var(--line); border-radius: 10px;
       background: var(--ink-2);
     }
+    .page-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .page-title .eyebrow { font-size: 8px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--gold-2); }
+    .title-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .title-line h1 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -.02em; color: #f3f6ff; }
+    .page-title p { margin: 0; font-size: 10px; color: #8b9bb8; }
+    .source-badge {
+      font-size: 8px; font-weight: 800; letter-spacing: .08em;
+      padding: 2px 6px; border-radius: 999px;
+      border: 1px solid rgba(99,102,241,.4); background: rgba(99,102,241,.12); color: #c7d2fe;
+    }
     .context-label { font-size: 8px; letter-spacing: .14em; text-transform: uppercase; color: #7c8aa3; }
     .context-value { font-size: 11px; font-weight: 700; color: #eef3ff; }
     .context-value span { color: var(--gold-2); }
@@ -409,7 +419,7 @@
     .chip { background: var(--ink-2); border-color: var(--line); color: #8ea2c7; }
     .chip.active { background: #1a2a4d; border-color: #3d5a9a; color: #fff; }
 
-    .kpi-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 9px; margin-bottom: 12px; }
+    .kpi-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px; margin-bottom: 12px; }
     .kpi-card {
       border: 1px solid var(--line); border-radius: 12px; background: var(--ink-2);
       padding: 10px 12px; box-shadow: 0 14px 30px rgba(0,0,0,.18);
@@ -518,7 +528,7 @@
     body.expanded .zone-map { height: 380px; }
     body.expanded .zone-body { grid-template-columns: minmax(0, 2.1fr) minmax(180px, 1fr); }
 
-    @media (max-width: 1180px) {
+    @media (max-width: 900px) {
       .kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     }
     @media (max-width: 700px) {
@@ -533,11 +543,13 @@
     html[data-theme="light"] body { background: #eef1f7; color: #101827; }
     html[data-theme="light"] header { background: #ffffff; border-color: #dce3ee; }
     html[data-theme="light"] .brand h1,
+    html[data-theme="light"] .title-line h1,
     html[data-theme="light"] .zone-title h2,
     html[data-theme="light"] .overview-head h2,
     html[data-theme="light"] .diagnostic-bar h2,
     html[data-theme="light"] .ai-head h2 { color: #0f172a; }
     html[data-theme="light"] .brand p,
+    html[data-theme="light"] .page-title p,
     html[data-theme="light"] .zone-sub,
     html[data-theme="light"] .stat span,
     html[data-theme="light"] .bar-label,
@@ -578,6 +590,8 @@
     html[data-theme="light"] .chip.active,
     html[data-theme="light"] .mode-btn.active { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
     html[data-theme="light"] .mode-btn.active b { background: rgba(255,255,255,.2); color: #fff; }
+    html[data-theme="light"] .source-badge { border-color: #c7d2fe; background: #eef2ff; color: #4338ca; }
+    html[data-theme="light"] .page-title .eyebrow { color: #4f46e5; }
     html[data-theme="light"] .ai-select { background: #f8fafc; border-color: #dce3ee; color: #0f172a; }
     html[data-theme="light"] .mode-btn { color: #5b6b85; }
     html[data-theme="light"] .mode-btn b { background: #eef2fa; }
@@ -626,22 +640,17 @@
     <header>
       <div class="topbar">
         <div class="top-row">
-          <div class="brand">
-            <div class="brand-mark">W</div>
-            <div>
+          <div class="page-title">
+            <span class="eyebrow">Opérations · Analyse</span>
+            <div class="title-line">
               <h1>Zone Intelligence</h1>
-              <p>WariTrack · Control Tower</p>
+              <span class="source-badge" id="ctx-source">DÉMO</span>
             </div>
-          </div>
-
-          <div class="top-context">
-            <span class="context-label">Contexte actif</span>
-            <span class="context-value">Afrique de l'Ouest · <span id="ctx-zones">4 zones</span> · <span id="ctx-source">DÉMO</span></span>
+            <p>Cartographie réelle, flux terrain et enquête par zone</p>
           </div>
 
           <div class="top-actions">
             <button class="icon-btn" id="theme-toggle" type="button" title="Changer de thème">Clair</button>
-            <button class="btn" id="expand-toggle" type="button">Agrandir</button>
             <button class="btn ai" id="ai-open" type="button">Enquête IA</button>
           </div>
         </div>
@@ -665,18 +674,12 @@
 
     <main>
       <section class="kpi-strip">
-        <div class="kpi-card live"><div class="k-label">Statut</div><div class="k-value">LIVE</div><div class="k-hint">Temps réel</div></div>
         <div class="kpi-card"><div class="k-label">Zones</div><div class="k-value" id="kpi-zones">—</div><div class="k-hint">Territoires suivis</div></div>
         <div class="kpi-card"><div class="k-label">Flux</div><div class="k-value" id="kpi-flow">—</div><div class="k-hint">Colis suivis</div></div>
         <div class="kpi-card bad"><div class="k-label">Rejets</div><div class="k-value" id="kpi-failed">—</div><div class="k-hint">Non-livraisons</div></div>
         <div class="kpi-card ok"><div class="k-label">Taux</div><div class="k-value" id="kpi-rate">—</div><div class="k-hint">Livraison</div></div>
         <div class="kpi-card"><div class="k-label">Cash</div><div class="k-value" id="kpi-cash">—</div><div class="k-hint">En circulation</div></div>
       </section>
-
-      <div class="mode-banner">
-        <span id="mode-desc"><b>Étape 1 · Flux</b> — les lignes d'action logistiques et les annulations en rouge.</span>
-        <span id="mode-hint">Cliquez sur une cellule ou un point pour voir le détail.</span>
-      </div>
 
       <section class="diagnostic-bar">
         <div>
@@ -1613,14 +1616,14 @@
         const desc = $("mode-desc");
         const hint = $("mode-hint");
         if (mode === "flux") {
-          desc.innerHTML = "<b>Étape 1 · Flux</b> — lignes d'action logistiques, annulations en rouge, réaffectations en ambre.";
-          hint.textContent = "Les hubs et les flux montrent comment les commandes circulent.";
+          if (desc) desc.innerHTML = "<b>Étape 1 · Flux</b> — lignes d'action logistiques, annulations en rouge, réaffectations en ambre.";
+          if (hint) hint.textContent = "Les hubs et les flux montrent comment les commandes circulent.";
         } else if (mode === "traitement") {
-          desc.innerHTML = "<b>Étape 2 · Traitement</b> — points de traitement terrain : livrée, en cours, rejetée, annulée.";
-          hint.textContent = "Chaque point représente une commande traitée sur le terrain.";
+          if (desc) desc.innerHTML = "<b>Étape 2 · Traitement</b> — points de traitement terrain : livrée, en cours, rejetée, annulée.";
+          if (hint) hint.textContent = "Chaque point représente une commande traitée sur le terrain.";
         } else {
-          desc.innerHTML = "<b>Étape 3 · Analyse</b> — flux coupés. Les cellules sont colorées selon la densité de rejet ou de livraison.";
-          hint.textContent = "Objectif : isoler la cause, lire l'impact logistique et corriger vite.";
+          if (desc) desc.innerHTML = "<b>Étape 3 · Analyse</b> — flux coupés. Les cellules sont colorées selon la densité de rejet ou de livraison.";
+          if (hint) hint.textContent = "Objectif : isoler la cause, lire l'impact logistique et corriger vite.";
         }
         render();
         if (mode === "analyse") toast("Flux coupés. Densités de rejet et diagnostic affichés.");
@@ -1804,7 +1807,6 @@
       }
 
       $("theme-toggle").addEventListener("click", () => applyTheme(state.theme === "light" ? "dark" : "light"));
-      $("expand-toggle").addEventListener("click", () => setExpanded(!state.expanded));
       $("ai-open").addEventListener("click", () => openAI(state.aiZone || zones[0].id));
       $("ai-close").addEventListener("click", closeAI);
       $("ai-backdrop").addEventListener("click", closeAI);
