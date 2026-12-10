@@ -1,0 +1,1788 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WariTrack — Live Zones · Flux / Traitement / Analyse</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #050812;
+      --panel: #0b1324;
+      --panel-2: #0e1830;
+      --border: rgba(92, 120, 180, 0.22);
+      --border-strong: rgba(109, 124, 255, 0.4);
+      --text: #e9efff;
+      --muted: #8ea2c7;
+      --muted-2: #63779b;
+      --brand: #6d7cff;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --bad: #fb7185;
+      --cyan: #22d3ee;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+
+    body {
+      background:
+        radial-gradient(1100px 600px at 5% -10%, rgba(109,124,255,.16), transparent 60%),
+        radial-gradient(900px 600px at 100% 0%, rgba(34,211,238,.07), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-size: 14px;
+      min-height: 100vh;
+    }
+
+    button { font: inherit; cursor: pointer; }
+    .app { min-height: 100vh; display: flex; flex-direction: column; }
+
+    header {
+      position: sticky; top: 0; z-index: 60;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 11px 16px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(5,8,18,.86);
+      backdrop-filter: blur(16px);
+      flex-wrap: wrap;
+    }
+
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand-mark {
+      width: 36px; height: 36px; display: grid; place-items: center;
+      border-radius: 11px; border: 1px solid var(--border-strong);
+      background: linear-gradient(145deg, rgba(109,124,255,.22), rgba(139,92,246,.1));
+      color: #c7d2fe; font-weight: 900; font-size: 15px;
+    }
+    .brand h1 { margin: 0; font-size: 14px; font-weight: 800; letter-spacing: -.01em; }
+    .brand p { margin: 2px 0 0; font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .09em; }
+
+    .kpis { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .kpi {
+      display: flex; align-items: center; gap: 7px;
+      padding: 6px 10px; border: 1px solid var(--border); border-radius: 9px;
+      background: rgba(11,19,36,.8); font-size: 10px; color: var(--muted); white-space: nowrap;
+    }
+    .kpi b { color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; }
+    .live { width: 7px; height: 7px; border-radius: 99px; background: var(--ok); animation: live 1.8s infinite; }
+
+    .mode-switch { display: flex; align-items: center; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: 11px; background: rgba(11,19,36,.75); }
+    .mode-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      min-height: 30px; padding: 0 10px; border-radius: 8px;
+      border: 1px solid transparent; background: transparent; color: var(--muted);
+      font-size: 10px; font-weight: 800; letter-spacing: .02em;
+    }
+    .mode-btn b {
+      display: inline-grid; place-items: center;
+      width: 16px; height: 16px; border-radius: 99px;
+      background: rgba(255,255,255,.07); font-size: 9px;
+    }
+    .mode-btn:hover { color: var(--text); }
+    .mode-btn.active { border-color: rgba(109,124,255,.5); background: rgba(109,124,255,.18); color: #dbe3ff; }
+    .mode-btn.active b { background: rgba(109,124,255,.5); color: #fff; }
+    .mode-btn[data-mode="analyse"].active { border-color: rgba(251,113,133,.5); background: rgba(251,113,133,.14); color: #fecdd3; }
+    .mode-btn[data-mode="analyse"].active b { background: rgba(251,113,133,.55); }
+
+    .filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .chip {
+      padding: 5px 9px; border-radius: 999px; border: 1px solid var(--border);
+      background: rgba(11,19,36,.8); color: var(--muted);
+      font-size: 9.5px; font-weight: 700; transition: .15s ease;
+    }
+    .chip:hover { border-color: var(--border-strong); color: var(--text); }
+    .chip.active { border-color: rgba(109,124,255,.6); background: rgba(109,124,255,.18); color: #dbe3ff; }
+
+    main { padding: 14px 16px 28px; max-width: 1600px; width: 100%; margin: 0 auto; }
+
+    .mode-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      background: rgba(11,19,36,.6);
+      padding: 8px 12px;
+      margin-bottom: 12px;
+      font-size: 10px; color: var(--muted);
+      flex-wrap: wrap;
+    }
+    .mode-banner b { color: var(--text); }
+    body.mode-analyse .mode-banner { border-color: rgba(251,113,133,.35); background: rgba(251,113,133,.06); color: #fecdd3; }
+    body.mode-analyse .mode-banner b { color: #fff; }
+
+    .diagnostic-bar {
+      display: grid; grid-template-columns: 1.35fr 1fr; gap: 10px;
+      border: 1px solid rgba(251,113,133,.28);
+      border-radius: 16px;
+      background: linear-gradient(135deg, rgba(251,113,133,.08), rgba(11,19,36,.8));
+      padding: 12px 14px;
+      margin-bottom: 12px;
+    }
+    .diagnostic-bar h2 { margin: 0 0 4px; font-size: 12px; font-weight: 800; color: #fecdd3; }
+    .diagnostic-bar p { margin: 0; font-size: 10.5px; line-height: 1.5; color: #d9b4bc; }
+    .diag-list { display: flex; flex-wrap: wrap; gap: 6px; align-content: center; justify-content: flex-end; }
+    .diag-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      border: 1px solid rgba(251,113,133,.3); border-radius: 999px;
+      padding: 5px 9px; background: rgba(251,113,133,.08);
+      font-size: 9.5px; color: #fecdd3;
+    }
+    .diag-pill b { color: #fff; }
+
+    .overview {
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: linear-gradient(180deg, var(--panel), var(--panel-2));
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+    .overview-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 13px 8px; flex-wrap: wrap; }
+    .overview-head h2 { margin: 0; font-size: 12.5px; font-weight: 800; }
+    .overview-head p { margin: 2px 0 0; font-size: 9.5px; color: var(--muted); }
+    .overview-map { height: 210px; background: #050812; }
+
+    .zones-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+
+    .zone-card {
+      border: 1px solid var(--border);
+      border-radius: 17px;
+      background: linear-gradient(180deg, var(--panel), var(--panel-2));
+      overflow: hidden;
+      box-shadow: 0 18px 46px rgba(0,0,0,.22);
+      transition: .2s ease;
+      display: flex; flex-direction: column;
+    }
+    .zone-card.cut { border-color: rgba(251,113,133,.42); }
+    .zone-card.extended { border-color: rgba(52,211,153,.4); }
+
+    .zone-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 12px 13px 9px; }
+    .zone-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .zone-title h2 { margin: 0; font-size: 14.5px; font-weight: 800; letter-spacing: -.01em; }
+    .cc {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 24px; height: 18px; padding: 0 5px;
+      border-radius: 5px; border: 1px solid var(--border);
+      font-size: 9px; font-weight: 800; color: var(--muted);
+    }
+    .zone-sub { margin: 3px 0 0; font-size: 9.5px; color: var(--muted); }
+    .status {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 5px 9px; border-radius: 999px; font-size: 9px; font-weight: 800;
+      letter-spacing: .05em; text-transform: uppercase; white-space: nowrap;
+    }
+    .status.active { border: 1px solid rgba(52,211,153,.35); background: rgba(52,211,153,.1); color: #a7f3d0; }
+    .status.cut { border: 1px solid rgba(251,113,133,.4); background: rgba(251,113,133,.12); color: #fecdd3; }
+    .status .dot { width: 6px; height: 6px; border-radius: 99px; background: currentColor; }
+
+    .zone-body { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(145px, 1fr); gap: 9px; padding: 0 13px 9px; }
+    .zone-map {
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      height: 252px;
+      background: #050812;
+      overflow: hidden;
+      z-index: 1;
+    }
+    .zone-map .leaflet-container { background: #050812; font-family: inherit; }
+    .zone-map .leaflet-control-attribution { display: none; }
+    .zone-map .leaflet-tile-pane { filter: saturate(.62) brightness(.86); }
+    .zone-card.cut .zone-map .leaflet-tile-pane { filter: grayscale(.55) brightness(.58); }
+
+    .zone-stats { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .stat {
+      border: 1px solid var(--border); border-radius: 8px;
+      background: rgba(7,13,26,.45); padding: 6px 7px;
+    }
+    .stat span { display: block; font-size: 8px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted-2); }
+    .stat b { display: block; margin-top: 2px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+    .stat.bad b { color: #fecdd3; }
+    .stat.warn b { color: #fde68a; }
+    .stat.ok b { color: #a7f3d0; }
+
+    .bars { display: flex; align-items: flex-end; gap: 3px; height: 34px; padding: 3px 2px 0; }
+    .bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; border-radius: 2px; background: rgba(255,255,255,.04); overflow: hidden; }
+    .bar i { display: block; background: linear-gradient(180deg, #34d399, #0f9f7a); border-radius: 2px 2px 0 0; }
+    .bar u { display: block; background: #fb7185; }
+    .bar-label { display: flex; justify-content: space-between; font-size: 7.5px; color: var(--muted-2); margin-top: 2px; }
+
+    .zone-diagnostic {
+      margin: 0 13px 9px;
+      display: flex; align-items: flex-start; gap: 8px;
+      border: 1px solid rgba(251,191,36,.25);
+      border-radius: 9px;
+      background: rgba(251,191,36,.055);
+      padding: 7px 8px;
+      font-size: 9.5px; line-height: 1.5; color: #e8d8a6;
+    }
+    .zone-card.cut .zone-diagnostic,
+    body.mode-analyse .zone-diagnostic { border-color: rgba(251,113,133,.3); background: rgba(251,113,133,.06); color: #f0c6ce; }
+    .diag-mark {
+      width: 17px; height: 17px; flex: 0 0 auto;
+      display: grid; place-items: center;
+      border-radius: 99px;
+      background: rgba(251,191,36,.16);
+      color: #fbbf24;
+      font-size: 9px; font-weight: 900;
+    }
+    .zone-card.cut .diag-mark,
+    body.mode-analyse .diag-mark { background: rgba(251,113,133,.16); color: #fb7185; }
+    .zone-diagnostic b { color: #fff; }
+
+    .zone-actions { display: flex; gap: 6px; padding: 0 13px 12px; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      min-height: 29px; padding: 0 9px;
+      border-radius: 8px; border: 1px solid var(--border);
+      background: rgba(13,23,43,.8); color: var(--text);
+      font-size: 9.5px; font-weight: 700; transition: .15s ease;
+    }
+    .btn:hover { border-color: var(--border-strong); background: rgba(20,33,60,.9); }
+    .btn.danger { border-color: rgba(251,113,133,.35); color: #fecdd3; }
+    .btn.danger:hover { background: rgba(251,113,133,.1); }
+    .btn.good { border-color: rgba(52,211,153,.35); color: #a7f3d0; }
+    .btn.good:hover { background: rgba(52,211,153,.1); }
+
+    .legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 11px; font-size: 9.5px; color: var(--muted); }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .sw { width: 9px; height: 9px; border-radius: 2px; }
+    .dot-sw { width: 7px; height: 7px; border-radius: 99px; }
+    .line-sw { width: 18px; height: 0; border-top: 2px dashed rgba(52,211,153,.8); }
+    .line-sw.red { border-top-color: rgba(251,113,133,.9); }
+    .line-sw.amber { border-top-color: rgba(251,191,36,.8); }
+
+    .loading {
+      position: fixed; inset: 0; z-index: 200;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+      background: rgba(5,8,18,.94);
+      transition: opacity .3s ease;
+    }
+    .loading.hidden { opacity: 0; pointer-events: none; }
+    .spinner {
+      width: 34px; height: 34px; border-radius: 99px;
+      border: 3px solid rgba(109,124,255,.22);
+      border-top-color: var(--brand);
+      animation: spin .8s linear infinite;
+    }
+    .loading p { margin: 0; font-size: 11px; color: var(--muted); }
+
+    .toast {
+      position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+      z-index: 80; padding: 8px 13px;
+      border-radius: 10px; border: 1px solid var(--border-strong);
+      background: rgba(7,13,26,.95); color: var(--text);
+      font-size: 10.5px; opacity: 0; transition: opacity .25s ease; pointer-events: none;
+    }
+    .toast.show { opacity: 1; }
+
+    /* Leaflet overlays */
+    .cell { transition: opacity .2s ease; }
+    .flow-line { stroke-dasharray: 4 4; animation: dash 1.8s linear infinite; }
+    .flow-line.cancel { animation-duration: 1.1s; }
+    .flow-line.reroute { animation-duration: 2.2s; }
+    body.mode-analyse .flow-line { display: none; }
+    body.mode-analyse .flow-pane { display: none; }
+
+    .hub-marker { position: relative; width: 0; height: 0; }
+    .hub-marker .dot { position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: 99px; background: #a5b4fc; box-shadow: 0 0 12px rgba(109,124,255,.9); }
+    .hub-marker .ring { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 99px; border: 1px solid rgba(109,124,255,.45); animation: hub 2.4s infinite; }
+    .hub-marker .label { position: absolute; left: 11px; top: -11px; padding: 3px 6px; border-radius: 6px; background: rgba(5,8,18,.9); border: 1px solid var(--border); font-size: 8.5px; font-weight: 700; white-space: nowrap; }
+
+    .hotspot { position: relative; width: 0; height: 0; }
+    .hotspot .pulse { position: absolute; left: -12px; top: -12px; width: 24px; height: 24px; border-radius: 99px; background: rgba(251,113,133,.18); border: 1px solid rgba(251,113,133,.55); animation: hub 2.1s infinite; }
+    .hotspot .dot { position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 99px; background: #fb7185; box-shadow: 0 0 10px rgba(251,113,133,.9); }
+    .hotspot .label { position: absolute; left: 10px; top: -12px; padding: 3px 6px; border-radius: 6px; background: rgba(5,8,18,.92); border: 1px solid rgba(251,113,133,.4); color: #fecdd3; font-size: 8.5px; font-weight: 700; white-space: nowrap; }
+    .hotspot.label-left .label { left: auto; right: 10px; }
+    .zone-card.cut .hotspot .label, body.mode-analyse .hotspot .label { border-color: rgba(251,113,133,.75); color: #fff; }
+    .zone-card.cut .cell.ok, .zone-card.cut .cell.warn { opacity: .32; }
+    .zone-card.cut .cell.bad { opacity: 1; }
+
+    .treatment-point { stroke-width: 1.2; }
+    .treatment-point.delivered { fill: #34d399; stroke: #0f9f7a; }
+    .treatment-point.cancelled { fill: #fb7185; stroke: #be123c; }
+    .treatment-point.rejected { fill: #fbbf24; stroke: #b45309; }
+    .treatment-point.inprogress { fill: #22d3ee; stroke: #0e7490; }
+    .treatment-point.cancelled, .treatment-point.rejected { animation: pointPulse 2s infinite; transform-origin: center; }
+
+    .leaflet-tooltip.zone-tip { background: rgba(5,8,18,.95); border: 1px solid var(--border-strong); color: var(--text); border-radius: 7px; font-size: 9.5px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+    .leaflet-tooltip.zone-tip::before { display: none; }
+
+    .overview-marker { position: relative; width: 0; height: 0; }
+    .overview-marker .od { position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: 99px; background: var(--ok); box-shadow: 0 0 10px rgba(52,211,153,.8); }
+    .overview-marker.cut .od { background: var(--bad); box-shadow: 0 0 10px rgba(251,113,133,.8); }
+    .overview-marker .ol { position: absolute; left: 10px; top: -9px; padding: 2px 5px; border-radius: 5px; background: rgba(5,8,18,.9); border: 1px solid var(--border); font-size: 8.5px; font-weight: 700; white-space: nowrap; }
+    .overview-marker.label-left .ol { left: auto; right: 10px; }
+    .overview-marker.label-down .ol { left: -10px; top: 10px; }
+
+    @keyframes live { 0%{box-shadow:0 0 0 0 rgba(52,211,153,.65)} 70%{box-shadow:0 0 0 7px rgba(52,211,153,0)} 100%{box-shadow:0 0 0 0 rgba(52,211,153,0)} }
+    @keyframes hub { 0%{transform:scale(.8);opacity:.9} 70%{transform:scale(1.35);opacity:.1} 100%{transform:scale(1.45);opacity:0} }
+    @keyframes dash { to { stroke-dashoffset: -24; } }
+    @keyframes pointPulse { 0%,100%{opacity:1} 50%{opacity:.55} }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    @media (max-width: 1180px) {
+      .diagnostic-bar { grid-template-columns: 1fr; }
+      .diag-list { justify-content: flex-start; }
+    }
+    @media (max-width: 900px) {
+      .zones-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 560px) {
+      main { padding: 11px; }
+      .zone-body { grid-template-columns: 1fr; }
+      .zone-map { height: 220px; }
+      header { align-items: flex-start; }
+      .kpis { display: none; }
+    }
+  </style>
+  <style>
+    /* ============================================================
+       WariTrack Premium UI — navy + or, surfaces solides
+       ============================================================ */
+    :root {
+      --gold: #d4a24c;
+      --gold-2: #f0cf8a;
+      --ink: #060a14;
+      --ink-2: #0b1220;
+      --ink-3: #0e1729;
+      --line: #22304a;
+      --line-2: #31456a;
+    }
+
+    body { background: #060a14; }
+    header {
+      background: #070c17;
+      backdrop-filter: none;
+      border-bottom: 1px solid #1b2740;
+      padding: 12px 18px;
+    }
+    .topbar { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+    .top-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+    .brand-mark {
+      background: linear-gradient(145deg, #f0cf8a, #d4a24c 45%, #8a5a1f);
+      color: #0b1220;
+      border-color: #e6c27a;
+      box-shadow: 0 0 0 1px rgba(212,162,76,.25), 0 8px 24px rgba(212,162,76,.18);
+    }
+    .brand h1 { font-size: 15px; letter-spacing: -.02em; }
+    .brand p { color: #8b9bb8; }
+    .top-context {
+      display: flex; flex-direction: column; gap: 2px;
+      padding: 7px 12px; border: 1px solid var(--line); border-radius: 10px;
+      background: var(--ink-2);
+    }
+    .context-label { font-size: 8px; letter-spacing: .14em; text-transform: uppercase; color: #7c8aa3; }
+    .context-value { font-size: 11px; font-weight: 700; color: #eef3ff; }
+    .context-value span { color: var(--gold-2); }
+    #ctx-source { font-size: 9px; letter-spacing: .08em; }
+    .top-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .icon-btn {
+      min-width: 36px; height: 34px; padding: 0 10px;
+      display: inline-flex; align-items: center; justify-content: center;
+      border-radius: 9px; border: 1px solid var(--line);
+      background: var(--ink-2); color: #c9d4e8;
+      font-size: 10px; font-weight: 800;
+    }
+    .icon-btn:hover { border-color: #3a4d73; color: #fff; }
+    .btn { background: #111c31; border-color: #26344f; }
+    .btn:hover { background: #16233c; border-color: #3a4d73; }
+    .btn.primary { background: #2f5bff; border-color: #2f5bff; color: #fff; }
+    .btn.primary:hover { background: #3d67ff; }
+    .btn.gold { background: linear-gradient(135deg, #d4a24c, #b9822f); border-color: #e6c27a; color: #0b1220; }
+    .btn.gold:hover { filter: brightness(1.06); }
+    .geo-badge { border-color: rgba(52,211,153,.35); color: #a7f3d0; }
+    html[data-theme="light"] .geo-badge { border-color: #a7e3c8; color: #0f7a5a; }
+    .btn.blue { background: #1d4ed8; border-color: #2f5bff; color: #fff; }
+    .btn.blue:hover { background: #2563eb; }
+    .control-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; width: 100%; }
+    .mode-switch { background: var(--ink-2); border-color: var(--line); }
+    .mode-btn { color: #8ea2c7; }
+    .mode-btn.active { background: #1a2a4d; border-color: #3d5a9a; color: #fff; }
+    .mode-btn[data-mode="analyse"].active { background: #3a1524; border-color: #7f2d44; }
+    .chip { background: var(--ink-2); border-color: var(--line); color: #8ea2c7; }
+    .chip.active { background: #1a2a4d; border-color: #3d5a9a; color: #fff; }
+
+    .kpi-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 9px; margin-bottom: 12px; }
+    .kpi-card {
+      border: 1px solid var(--line); border-radius: 12px; background: var(--ink-2);
+      padding: 10px 12px; box-shadow: 0 14px 30px rgba(0,0,0,.18);
+    }
+    .kpi-card .k-label { font-size: 8px; text-transform: uppercase; letter-spacing: .09em; color: #7c8aa3; }
+    .kpi-card .k-value { margin-top: 4px; font-size: 22px; font-weight: 800; letter-spacing: -.02em; color: #f3f6ff; font-variant-numeric: tabular-nums; }
+    .kpi-card .k-hint { margin-top: 2px; font-size: 8.5px; color: #6f7f99; }
+    .kpi-card.gold { border-color: rgba(212,162,76,.35); background: linear-gradient(180deg, rgba(212,162,76,.08), var(--ink-2)); }
+    .kpi-card.ok .k-value { color: #7ef0c4; }
+    .kpi-card.bad .k-value { color: #ff9aac; }
+
+    .diagnostic-bar { background: var(--ink-2); border-color: #3a1e2b; }
+    .overview { background: var(--ink-2); border-color: var(--line); }
+    .zone-card { background: var(--ink-2); border-color: var(--line); box-shadow: 0 22px 60px rgba(0,0,0,.38); }
+    .zone-card:hover { border-color: var(--line-2); }
+    .zone-head { border-bottom: 1px solid #1a2740; }
+    .zone-map { border-color: var(--line); background: #070c17; }
+    .stat { background: var(--ink-3); border-color: var(--line); }
+    .zone-diagnostic { background: var(--ink-3); border-color: #3a2f1c; align-items: center; flex-wrap: wrap; }
+    .diag-content { flex: 1; min-width: 220px; }
+    .btn.diag-btn { margin-left: auto; background: #1d4ed8; border-color: #2f5bff; color: #fff; }
+    .btn.diag-btn:hover { background: #2563eb; }
+
+    .ai-plan { margin: 0 13px 9px; border: 1px solid rgba(212,162,76,.3); border-radius: 9px; background: rgba(212,162,76,.06); padding: 8px 10px; font-size: 9.5px; color: #f0dfb6; }
+    .ai-plan b { color: var(--gold-2); display: block; margin-bottom: 4px; }
+    .ai-plan ul { margin: 0; padding-left: 14px; line-height: 1.55; }
+
+    /* Enquête IA */
+    .ai-backdrop {
+      position: fixed; inset: 0; background: rgba(2,5,12,.62); z-index: 110;
+      opacity: 0; pointer-events: none; transition: opacity .25s ease;
+    }
+    .ai-backdrop.open { opacity: 1; pointer-events: auto; }
+    .ai-drawer {
+      position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 94vw);
+      background: var(--ink-2); border-left: 1px solid var(--line);
+      z-index: 120; transform: translateX(102%); transition: transform .28s ease;
+      display: flex; flex-direction: column; box-shadow: -24px 0 70px rgba(0,0,0,.45);
+    }
+    .ai-drawer.open { transform: translateX(0); }
+    .ai-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 14px; border-bottom: 1px solid var(--line); }
+    .ai-eyebrow { font-size: 8px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--gold); }
+    .ai-head h2 { margin: 3px 0 0; font-size: 14px; font-weight: 800; color: #eef3ff; }
+    .ai-select {
+      margin-top: 7px; width: 100%; padding: 7px 8px;
+      border: 1px solid var(--line); border-radius: 7px;
+      background: var(--ink-3); color: #e9efff; font-size: 10.5px; outline: none;
+    }
+    .ai-context { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+    .ai-ctx { border: 1px solid var(--line); border-radius: 8px; background: var(--ink-3); padding: 7px; }
+    .ai-ctx span { display: block; font-size: 8px; text-transform: uppercase; letter-spacing: .06em; color: #7c8aa3; }
+    .ai-ctx b { display: block; margin-top: 2px; font-size: 13px; color: #eef3ff; font-variant-numeric: tabular-nums; }
+    .ai-thread { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: var(--ink-2); }
+    .ai-msg { max-width: 94%; padding: 9px 11px; border-radius: 11px; font-size: 11px; line-height: 1.6; white-space: pre-wrap; }
+    .ai-msg.ai { align-self: flex-start; background: var(--ink-3); border: 1px solid var(--line); color: #dfe7f7; }
+    .ai-msg.user { align-self: flex-end; background: #1d4ed8; color: #fff; }
+    .ai-msg .ai-tag { display: block; font-size: 8px; letter-spacing: .1em; color: var(--gold); margin-bottom: 4px; font-weight: 800; }
+    .ai-compose { display: flex; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line); }
+    .ai-compose input {
+      flex: 1; min-width: 0; background: var(--ink-3); border: 1px solid var(--line);
+      border-radius: 8px; color: #fff; padding: 9px 10px; font: inherit; font-size: 11px; outline: none;
+    }
+    .ai-compose input:focus { border-color: #3d5a9a; }
+    .ai-foot { padding: 0 14px 14px; background: var(--ink-2); }
+    .ai-foot .btn { width: 100%; min-height: 34px; }
+
+    /* Mode agrandi */
+    body.expanded .kpi-strip,
+    body.expanded .diagnostic-bar,
+    body.expanded .overview,
+    body.expanded .mode-banner { display: none; }
+    body.expanded .zones-grid { grid-template-columns: 1fr; }
+    body.expanded .zone-map { height: 380px; }
+    body.expanded .zone-body { grid-template-columns: minmax(0, 2.1fr) minmax(180px, 1fr); }
+
+    @media (max-width: 1180px) {
+      .kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (max-width: 700px) {
+      .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .top-context { display: none; }
+    }
+
+    /* ============================================================
+       Thème clair
+       ============================================================ */
+    html[data-theme="light"] { color-scheme: light; }
+    html[data-theme="light"] body { background: #eef1f7; color: #101827; }
+    html[data-theme="light"] header { background: #ffffff; border-color: #dce3ee; }
+    html[data-theme="light"] .brand h1,
+    html[data-theme="light"] .zone-title h2,
+    html[data-theme="light"] .overview-head h2,
+    html[data-theme="light"] .diagnostic-bar h2,
+    html[data-theme="light"] .ai-head h2 { color: #0f172a; }
+    html[data-theme="light"] .brand p,
+    html[data-theme="light"] .zone-sub,
+    html[data-theme="light"] .stat span,
+    html[data-theme="light"] .bar-label,
+    html[data-theme="light"] .overview-head p,
+    html[data-theme="light"] .diagnostic-bar p,
+    html[data-theme="light"] .mode-banner,
+    html[data-theme="light"] .legend,
+    html[data-theme="light"] .kpi-card .k-hint,
+    html[data-theme="light"] .context-label { color: #5b6b85; }
+    html[data-theme="light"] .top-context,
+    html[data-theme="light"] .kpi-card,
+    html[data-theme="light"] .zone-card,
+    html[data-theme="light"] .overview,
+    html[data-theme="light"] .diagnostic-bar,
+    html[data-theme="light"] .mode-banner,
+    html[data-theme="light"] .stat,
+    html[data-theme="light"] .zone-diagnostic,
+    html[data-theme="light"] .ai-drawer,
+    html[data-theme="light"] .ai-ctx,
+    html[data-theme="light"] .ai-msg.ai,
+    html[data-theme="light"] .ai-compose input { background: #ffffff; border-color: #dce3ee; color: #0f172a; }
+    html[data-theme="light"] .kpi-card .k-value,
+    html[data-theme="light"] .stat b,
+    html[data-theme="light"] .context-value,
+    html[data-theme="light"] .ai-ctx b,
+    html[data-theme="light"] .ai-msg.ai { color: #0f172a; }
+    html[data-theme="light"] .kpi-card.ok .k-value { color: #0f9f7a; }
+    html[data-theme="light"] .kpi-card.bad .k-value { color: #dc2626; }
+    html[data-theme="light"] .kpi-card.gold { background: linear-gradient(180deg, #fff8e8, #ffffff); border-color: #ecd39a; }
+    html[data-theme="light"] .zone-head { border-color: #e6ebf4; }
+    html[data-theme="light"] .zone-map { background: #e9edf4; border-color: #dce3ee; }
+    html[data-theme="light"] .zone-card { box-shadow: 0 18px 44px rgba(15,23,42,.08); }
+    html[data-theme="light"] .zone-card:hover { border-color: #b9c8e6; }
+    html[data-theme="light"] .chip,
+    html[data-theme="light"] .mode-switch,
+    html[data-theme="light"] .btn,
+    html[data-theme="light"] .icon-btn { background: #ffffff; border-color: #dce3ee; color: #334155; }
+    html[data-theme="light"] .chip.active,
+    html[data-theme="light"] .mode-btn.active { background: #e8edff; border-color: #b9c8ff; color: #1d4ed8; }
+    html[data-theme="light"] .mode-btn { color: #5b6b85; }
+    html[data-theme="light"] .mode-btn b { background: #eef2fa; }
+    html[data-theme="light"] .btn:hover,
+    html[data-theme="light"] .icon-btn:hover { background: #f5f7fc; border-color: #b9c8e6; }
+    html[data-theme="light"] .btn.primary,
+    html[data-theme="light"] .btn.blue,
+    html[data-theme="light"] .btn.diag-btn { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+    html[data-theme="light"] .btn.gold { background: linear-gradient(135deg, #d4a24c, #b9822f); border-color: #c8953a; color: #1a1206; }
+    html[data-theme="light"] .zone-diagnostic { background: #fff8e6; border-color: #f0d9a8; color: #6b4e16; }
+    html[data-theme="light"] .zone-card.cut .zone-diagnostic,
+    html[data-theme="light"] body.mode-analyse .zone-diagnostic { background: #fff1f3; border-color: #f4c2cb; color: #8a1c2d; }
+    html[data-theme="light"] .ai-plan { background: #fff8e8; border-color: #ecd39a; color: #6b4e16; }
+    html[data-theme="light"] .zone-diagnostic b,
+    html[data-theme="light"] .ai-plan b { color: #3b2a0a; }
+    html[data-theme="light"] .ai-msg.user { background: #1d4ed8; color: #fff; }
+    html[data-theme="light"] .ai-thread,
+    html[data-theme="light"] .ai-foot { background: #ffffff; }
+    html[data-theme="light"] .ai-compose input { background: #f8fafc; color: #0f172a; }
+    html[data-theme="light"] .ai-compose input::placeholder { color: #94a3b8; }
+    html[data-theme="light"] .loading { background: rgba(238,241,247,.96); }
+    html[data-theme="light"] .toast { background: #ffffff; border-color: #cbd5e1; color: #0f172a; }
+    html[data-theme="light"] .overview-map,
+    html[data-theme="light"] .zone-map { background: #e9edf4; }
+    html[data-theme="light"] .zone-map .leaflet-tile-pane { filter: none; }
+    html[data-theme="light"] .zone-card.cut .zone-map .leaflet-tile-pane { filter: grayscale(.35) brightness(.95); }
+    html[data-theme="light"] .hub-marker .dot { background: #4f46e5; }
+    html[data-theme="light"] .hub-marker .ring { border-color: rgba(79,70,229,.45); }
+    html[data-theme="light"] .status.active { background: #e8f8f0; border-color: #a7e3c8; color: #0f7a5a; }
+    html[data-theme="light"] .status.cut { background: #fdeef0; border-color: #f4c2cb; color: #b4233a; }
+    html[data-theme="light"] .diag-pill { background: #fff1f3; border-color: #f4c2cb; color: #9f1d35; }
+    html[data-theme="light"] .diag-pill b { color: #7f1d1d; }
+    html[data-theme="light"] .mode-banner b { color: #0f172a; }
+    html[data-theme="light"] .cc { color: #5b6b85; border-color: #dce3ee; }
+    html[data-theme="light"] .diagnostic-bar { background: #fff7f8; border-color: #f0c9d0; }
+    html[data-theme="light"] .diagnostic-bar h2 { color: #9f1d35; }
+    html[data-theme="light"] .diagnostic-bar p { color: #6b4a52; }
+    html[data-theme="light"] .zone-card.cut { border-color: #f0b6c0; }
+    html[data-theme="light"] .ai-backdrop { background: rgba(15,23,42,.35); }
+  </style>
+</head>
+<body class="mode-flux">
+  <div class="app">
+    <header>
+      <div class="topbar">
+        <div class="top-row">
+          <div class="brand">
+            <div class="brand-mark">W</div>
+            <div>
+              <h1>Zone Intelligence</h1>
+              <p>WariTrack · Control Tower</p>
+            </div>
+          </div>
+
+          <div class="top-context">
+            <span class="context-label">Contexte actif</span>
+            <span class="context-value">Afrique de l'Ouest · <span id="ctx-zones">4 zones</span> · <span id="ctx-source">DÉMO</span></span>
+          </div>
+
+          <div class="top-actions">
+            <button class="icon-btn" id="theme-toggle" type="button" title="Changer de thème">Clair</button>
+            <button class="btn" id="expand-toggle" type="button">Agrandir</button>
+            <button class="btn gold" id="ai-open" type="button">Enquête IA</button>
+          </div>
+        </div>
+
+        <div class="control-bar">
+          <div class="mode-switch" role="group" aria-label="Étapes d'analyse">
+            <button class="mode-btn active" data-mode="flux"><b>1</b> Flux</button>
+            <button class="mode-btn" data-mode="traitement"><b>2</b> Traitement</button>
+            <button class="mode-btn" data-mode="analyse"><b>3</b> Analyse</button>
+          </div>
+
+          <div class="filters">
+            <button class="chip active" data-filter="all">Toutes</button>
+            <button class="chip" data-filter="active">Actives</button>
+            <button class="chip" data-filter="cut">Coupées</button>
+            <button class="chip" data-filter="critical">Critiques</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="kpi-strip">
+        <div class="kpi-card gold"><div class="k-label">Statut</div><div class="k-value">LIVE</div><div class="k-hint">Temps réel</div></div>
+        <div class="kpi-card"><div class="k-label">Zones</div><div class="k-value" id="kpi-zones">—</div><div class="k-hint">Territoires suivis</div></div>
+        <div class="kpi-card"><div class="k-label">Flux</div><div class="k-value" id="kpi-flow">—</div><div class="k-hint">Colis suivis</div></div>
+        <div class="kpi-card bad"><div class="k-label">Rejets</div><div class="k-value" id="kpi-failed">—</div><div class="k-hint">Non-livraisons</div></div>
+        <div class="kpi-card ok"><div class="k-label">Taux</div><div class="k-value" id="kpi-rate">—</div><div class="k-hint">Livraison</div></div>
+        <div class="kpi-card"><div class="k-label">Cash</div><div class="k-value" id="kpi-cash">—</div><div class="k-hint">En circulation</div></div>
+      </section>
+
+      <div class="mode-banner">
+        <span id="mode-desc"><b>Étape 1 · Flux</b> — les lignes d'action logistiques et les annulations en rouge.</span>
+        <span id="mode-hint">Cliquez sur une cellule ou un point pour voir le détail.</span>
+      </div>
+
+      <section class="diagnostic-bar">
+        <div>
+          <h2>Zones à forte densité de non-livraison</h2>
+          <p>
+            Les points de traitement sont posés sur le terrain à partir des positions livreurs.
+            En analyse, les flux sont coupés et les cellules sont colorées selon la densité de rejet
+            ou de livraison, pour isoler la cause et corriger la logistique.
+          </p>
+        </div>
+        <div class="diag-list" id="diag-list"></div>
+      </section>
+
+      <section class="overview">
+        <div class="overview-head">
+          <div>
+            <h2>Réseau d'opérations · Afrique de l'Ouest</h2>
+            <p>Limites réelles des villes · cliquez sur un hub pour ouvrir sa zone</p>
+          </div>
+          <span class="cc geo-badge">Esri · OSM</span>
+        </div>
+        <div class="overview-map" id="overview-map"></div>
+      </section>
+
+      <section class="zones-grid" id="zones-grid"></section>
+
+      <div class="legend">
+        <span><i class="line-sw"></i> Flux livraison</span>
+        <span><i class="line-sw red"></i> Annulation</span>
+        <span><i class="line-sw amber"></i> Réaffectation</span>
+        <span><i class="dot-sw" style="background:#34d399"></i> Livrée</span>
+        <span><i class="dot-sw" style="background:#fb7185"></i> Annulée</span>
+        <span><i class="dot-sw" style="background:#fbbf24"></i> Rejetée</span>
+        <span><i class="dot-sw" style="background:#22d3ee"></i> En cours</span>
+      </div>
+    </main>
+  </div>
+
+  <div class="ai-backdrop" id="ai-backdrop"></div>
+  <aside class="ai-drawer" id="ai-drawer" aria-hidden="true">
+    <div class="ai-head">
+      <div>
+        <span class="ai-eyebrow">Enquête IA</span>
+        <h2 id="ai-title">Togo · Lomé Centre</h2>
+        <select class="ai-select" id="ai-zone-select" aria-label="Choisir la zone à enquêter"></select>
+      </div>
+      <button class="icon-btn" id="ai-close" type="button">Fermer</button>
+    </div>
+    <div class="ai-context">
+      <div class="ai-ctx"><span>Colis</span><b id="ai-ctx-flow">—</b></div>
+      <div class="ai-ctx"><span>Rejets</span><b id="ai-ctx-failed">—</b></div>
+      <div class="ai-ctx"><span>Taux</span><b id="ai-ctx-rate">—</b></div>
+    </div>
+    <div class="ai-thread" id="ai-thread"></div>
+    <div class="ai-compose">
+      <input id="ai-input" placeholder="Demander à l'IA d'enquêter..." />
+      <button class="btn primary" id="ai-send" type="button">Envoyer</button>
+    </div>
+    <div class="ai-foot">
+      <button class="btn gold" id="ai-inject" type="button">Injecter le plan dans la zone</button>
+    </div>
+  </aside>
+
+  <div class="loading" id="loading">
+    <div class="spinner"></div>
+    <p>Chargement des limites réelles des zones…</p>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/d3-delaunay@6.0.4/dist/d3-delaunay.min.js"></script>
+  <script src="https://unpkg.com/polygon-clipping@0.15.7/dist/polygon-clipping.umd.js"></script>
+  <script>
+    (function () {
+      const $ = (id) => document.getElementById(id);
+      const grid = $("zones-grid");
+      const state = { mode: "flux", filter: "all", theme: "dark", expanded: false, aiZone: null };
+      const EMBEDDED = window.parent !== window;
+      const zoneMaps = new Map();
+      const boundaryCacheKey = "waritrack_zone_boundaries_v3";
+      let overviewMap = null;
+      let boundariesReady = false;
+
+      if (typeof L === "undefined" || typeof d3 === "undefined" || !d3.Delaunay || typeof polygonClipping === "undefined") {
+        $("loading").innerHTML =
+          '<p style="max-width:420px;text-align:center;line-height:1.6">Impossible de charger les moteurs de carte ou de découpage. Vérifiez la connexion Internet puis rechargez la page.</p>';
+        return;
+      }
+      const pc = polygonClipping;
+
+      const DARK_TILES =
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}";
+      const LIGHT_TILES =
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}";
+      function currentTileUrl() {
+        return state.theme === "light" ? LIGHT_TILES : DARK_TILES;
+      }
+
+      let zones = [
+        {
+          id: "lome",
+          name: "Lomé Centre",
+          country: "TG",
+          labelPos: "left",
+          team: "Équipe Togo — Lomé",
+          couriers: 8,
+          status: "active",
+          lat: 6.1319,
+          lng: 1.2228,
+          query: "Lomé, Togo",
+          bounds: [[6.03, 1.10], [6.27, 1.36]],
+          seed: 3,
+          flow: 148,
+          delivered: 121,
+          cancelled: 9,
+          failed: 18,
+          cash: 1840000,
+          cellBoost: 0,
+          hotspots: [
+            { lat: 6.215, lng: 1.28, label: "Agoè Nord", failures: 12, total: 29, cause: "Adresse imprécise" },
+            { lat: 6.125, lng: 1.22, label: "Bè Marché", failures: 6, total: 18, cause: "Créneau saturé" },
+          ],
+          cause: "Adresse imprécise sur Agoè Nord (12/29 échecs).",
+          action: "Appel de confirmation avant expédition + repère GPS obligatoire.",
+        },
+        {
+          id: "cotonou",
+          name: "Corridor Cotonou–Porto-Novo",
+          country: "BJ",
+          labelPos: "down",
+          team: "Équipe Bénin — Cotonou",
+          couriers: 6,
+          status: "cut",
+          lat: 6.3703,
+          lng: 2.3912,
+          customRing: [
+            [2.30, 6.33], [2.32, 6.42], [2.40, 6.48], [2.52, 6.56], [2.64, 6.56],
+            [2.67, 6.48], [2.56, 6.38], [2.45, 6.32], [2.36, 6.30], [2.30, 6.33],
+          ],
+          bounds: [[6.28, 2.30], [6.56, 2.68]],
+          seed: 11,
+          flow: 96,
+          delivered: 76,
+          cancelled: 7,
+          failed: 13,
+          cash: 1120000,
+          cellBoost: 0,
+          hotspots: [
+            { lat: 6.52, lng: 2.62, label: "Porto-Novo Nord", failures: 14, total: 31, cause: "Campagne coupée" },
+            { lat: 6.36, lng: 2.44, label: "Akpakpa", failures: 9, total: 22, cause: "Client injoignable" },
+          ],
+          cause: "Flux coupé. Porto-Novo Nord concentre 14/31 échecs.",
+          action: "Vérifier les adresses puis réactiver par vagues de 20 colis.",
+        },
+        {
+          id: "abidjan",
+          name: "Abidjan",
+          country: "CI",
+          labelPos: "left",
+          team: "Équipe CI — Abidjan",
+          couriers: 9,
+          status: "active",
+          lat: 5.3599,
+          lng: -4.0083,
+          query: "Abidjan, Côte d'Ivoire",
+          bounds: [[5.24, -4.14], [5.47, -3.90]],
+          seed: 7,
+          flow: 132,
+          delivered: 100,
+          cancelled: 11,
+          failed: 21,
+          cash: 2260000,
+          cellBoost: 0,
+          hotspots: [
+            { lat: 5.34, lng: -4.08, label: "Yopougon Ouest", failures: 15, total: 34, cause: "Zone enclavée" },
+          ],
+          cause: "Zone enclavée à Yopougon Ouest (15/34 échecs).",
+          action: "Point de regroupement + livreur dédié sur la zone.",
+        },
+        {
+          id: "ouaga",
+          name: "Ouagadougou",
+          country: "BF",
+          labelPos: "right",
+          team: "Équipe Burkina — Ouaga",
+          couriers: 4,
+          status: "active",
+          lat: 12.3714,
+          lng: -1.5197,
+          query: "Ouagadougou, Burkina Faso",
+          bounds: [[12.27, -1.62], [12.47, -1.40]],
+          seed: 17,
+          flow: 61,
+          delivered: 45,
+          cancelled: 5,
+          failed: 11,
+          cash: 760000,
+          cellBoost: 0,
+          hotspots: [
+            { lat: 12.40, lng: -1.50, label: "Tanghin", failures: 8, total: 19, cause: "Faible couverture" },
+          ],
+          cause: "Faible couverture livreur à Tanghin (8/19 échecs).",
+          action: "Ajouter un livreur sur le créneau 15h–18h.",
+        },
+      ];
+
+      // Données réelles injectées par le cockpit WariTrack (iframe).
+      try {
+        const raw = localStorage.getItem("waritrack_live_zones");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (
+            parsed &&
+            Array.isArray(parsed.zones) &&
+            parsed.zones.length &&
+            Date.now() - (parsed.ts || 0) < 15 * 60 * 1000
+          ) {
+            zones = parsed.zones;
+            document.body.dataset.dataSource = "live";
+          }
+        }
+      } catch {}
+
+      const zoneOrder = { lome: 0, cotonou: 1, abidjan: 2, ouaga: 3 };
+      zones.sort((a, b) => (zoneOrder[a.id] ?? 99) - (zoneOrder[b.id] ?? 99) || b.flow - a.flow);
+
+      const rate = (z) => Math.round((z.delivered / Math.max(1, z.flow)) * 100);
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+      function mulberry32(a) {
+        return function () {
+          a |= 0;
+          a = (a + 0x6d2b79f5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function ringArea(ring) {
+        let s = 0;
+        for (let i = 0; i < ring.length - 1; i++) {
+          s += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1];
+        }
+        return Math.abs(s / 2);
+      }
+
+      function simplifyRing(ring, maxPoints) {
+        if (!ring || ring.length <= maxPoints) return ring;
+        const step = Math.ceil(ring.length / maxPoints);
+        const out = [];
+        for (let i = 0; i < ring.length; i += step) out.push(ring[i]);
+        if (out.length < 3) return ring;
+        out.push(out[0]);
+        return out;
+      }
+
+      function largestRing(geometry) {
+        if (!geometry) return null;
+        let rings = [];
+        if (geometry.type === "Polygon") rings = [geometry.coordinates[0]];
+        else if (geometry.type === "MultiPolygon") rings = geometry.coordinates.map((p) => p[0]);
+        if (!rings.length) return null;
+        let best = rings[0];
+        let bestArea = -1;
+        rings.forEach((r) => {
+          const a = ringArea(r);
+          if (a > bestArea) {
+            bestArea = a;
+            best = r;
+          }
+        });
+        return best;
+      }
+
+      async function fetchBoundary(query) {
+        const url =
+          "https://nominatim.openstreetmap.org/search?q=" +
+          encodeURIComponent(query) +
+          "&format=geojson&polygon_geojson=1&limit=5";
+        const res = await fetch(url, { headers: { Accept: "application/json" } });
+        if (!res.ok) throw new Error("Nominatim HTTP " + res.status);
+        const json = await res.json();
+        const feature = (json.features || []).find(
+          (f) =>
+            f.geometry &&
+            (f.geometry.type === "Polygon" || f.geometry.type === "MultiPolygon")
+        );
+        if (!feature) throw new Error("Aucune limite polygonale");
+        const ring = largestRing(feature.geometry);
+        if (!ring || ring.length < 4) throw new Error("Limite vide");
+        return simplifyRing(ring, 240);
+      }
+
+      function fallbackRing(bounds) {
+        const south = bounds[0][0];
+        const west = bounds[0][1];
+        const north = bounds[1][0];
+        const east = bounds[1][1];
+        return [
+          [west, south],
+          [east, south],
+          [east, north],
+          [west, north],
+          [west, south],
+        ];
+      }
+
+      async function loadBoundaries() {
+        let cache = {};
+        try {
+          cache = JSON.parse(localStorage.getItem(boundaryCacheKey) || "{}");
+        } catch {}
+
+        for (const zone of zones) {
+          if (zone.customRing) {
+            zone.ring = zone.customRing;
+            continue;
+          }
+          const cached = cache[zone.id];
+          if (cached && Date.now() - cached.ts < 7 * 86400000 && cached.ring && cached.ring.length > 5) {
+            zone.ring = cached.ring;
+            continue;
+          }
+          try {
+            zone.ring = await fetchBoundary(zone.query);
+            cache[zone.id] = { ts: Date.now(), ring: zone.ring };
+          } catch (err) {
+            console.warn("Limite introuvable pour", zone.name, err);
+            zone.ring = fallbackRing(zone.bounds);
+          }
+          await sleep(420);
+        }
+        try {
+          localStorage.setItem(boundaryCacheKey, JSON.stringify(cache));
+        } catch {}
+        boundariesReady = true;
+      }
+
+      function pointInRing(point, ring) {
+        const [x, y] = point;
+        let inside = false;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const xi = ring[i][0];
+          const yi = ring[i][1];
+          const xj = ring[j][0];
+          const yj = ring[j][1];
+          const intersect = yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
+          if (intersect) inside = !inside;
+        }
+        return inside;
+      }
+
+      function bboxOf(ring) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        ring.forEach(([x, y]) => {
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (x > maxX) maxX = x;
+          if (y > maxY) maxY = y;
+        });
+        return { minX, minY, maxX, maxY };
+      }
+
+      function generateSeeds(ringPlane, target, seed) {
+        const rand = mulberry32(seed);
+        const { minX, minY, maxX, maxY } = bboxOf(ringPlane);
+        const gridN = Math.max(3, Math.ceil(Math.sqrt(target * 1.6)));
+        const dx = (maxX - minX) / gridN;
+        const dy = (maxY - minY) / gridN;
+        const seeds = [];
+        for (let r = 0; r < gridN; r++) {
+          for (let c = 0; c < gridN; c++) {
+            const x = minX + (c + 0.5 + (rand() - 0.5) * 0.7) * dx;
+            const y = minY + (r + 0.5 + (rand() - 0.5) * 0.7) * dy;
+            if (pointInRing([x, y], ringPlane)) seeds.push([x, y]);
+          }
+        }
+        let guard = 0;
+        while (seeds.length < target && guard < 600) {
+          guard++;
+          const x = minX + rand() * (maxX - minX);
+          const y = minY + rand() * (maxY - minY);
+          if (pointInRing([x, y], ringPlane)) seeds.push([x, y]);
+        }
+        if (seeds.length > target) {
+          for (let i = seeds.length - 1; i > 0; i--) {
+            const j = Math.floor(rand() * (i + 1));
+            [seeds[i], seeds[j]] = [seeds[j], seeds[i]];
+          }
+          seeds.length = target;
+        }
+        return seeds;
+      }
+
+      function pseudo(seed, i, j) {
+        const x = Math.sin(seed * 37.13 + i * 17.71 + j * 11.37) * 10000;
+        return x - Math.floor(x);
+      }
+
+      function buildCells(zone) {
+        const ring = zone.ring;
+        const lat0 = ring.reduce((a, p) => a + p[1], 0) / ring.length;
+        const cos = Math.cos((lat0 * Math.PI) / 180);
+        const toPlane = ([lng, lat]) => [lng * cos, lat];
+        const fromPlane = ([x, y]) => [y, x / cos]; // [lat, lng] Leaflet
+        const ringPlane = ring.map(toPlane);
+        const target = Math.min(42, Math.max(18, Math.round(zone.flow / 6) + (zone.cellBoost || 0)));
+        const seeds = generateSeeds(ringPlane, target, zone.seed);
+        if (seeds.length < 3) return { cells: [], treatment: [] };
+
+        const delaunay = d3.Delaunay.from(seeds);
+        const { minX, minY, maxX, maxY } = bboxOf(ringPlane);
+        const voronoi = delaunay.voronoi([minX, minY, maxX, maxY]);
+        const cells = [];
+
+        seeds.forEach((seedPoint, i) => {
+          const cell = voronoi.cellPolygon(i);
+          if (!cell) return;
+          const closed = cell.slice();
+          if (closed[0][0] !== closed[closed.length - 1][0] || closed[0][1] !== closed[closed.length - 1][1]) {
+            closed.push(closed[0]);
+          }
+          let clipped;
+          try {
+            clipped = pc.intersection([[closed]], [[ringPlane]]);
+          } catch {
+            return;
+          }
+          if (!clipped || !clipped.length) return;
+
+          clipped.forEach((poly) => {
+            const outer = poly[0];
+            if (!outer || outer.length < 4) return;
+            const latlngs = outer.map(([x, y]) => fromPlane([x, y]));
+            const p = pseudo(zone.seed, i, 0);
+            const orders = 4 + Math.floor(p * 12);
+            const p2 = pseudo(zone.seed + 19, i, 3);
+            const rejected = p2 > 0.8 ? Math.max(2, Math.floor(orders * (0.3 + p2 * 0.3))) : 0;
+            const delivered = Math.max(0, orders - rejected - Math.floor(orders * 0.12));
+            const kind = rejected / Math.max(1, orders) > 0.42 ? "bad" : rejected / Math.max(1, orders) > 0.2 ? "warn" : "ok";
+            const centerLat = latlngs.reduce((a, q) => a + q[0], 0) / latlngs.length;
+            const centerLng = latlngs.reduce((a, q) => a + q[1], 0) / latlngs.length;
+            cells.push({
+              ring: latlngs,
+              planeRing: outer,
+              center: [centerLat, centerLng],
+              orders,
+              rejected,
+              delivered,
+              kind,
+              hot: false,
+            });
+          });
+        });
+
+        // Rattache chaque point chaud à la cellule qui le contient.
+        zone.hotspots.forEach((h) => {
+          const hp = toPlane([h.lng, h.lat]);
+          let targetCell = cells.find((c) => pointInRing(hp, c.planeRing));
+          if (!targetCell && cells.length) {
+            let best = null;
+            let bestD = Infinity;
+            const hll = [h.lat, h.lng];
+            cells.forEach((c) => {
+              const d = (c.center[0] - hll[0]) ** 2 + (c.center[1] - hll[1]) ** 2;
+              if (d < bestD) {
+                bestD = d;
+                best = c;
+              }
+            });
+            targetCell = best;
+          }
+          if (targetCell) {
+            targetCell.hot = true;
+            targetCell.hotspot = h;
+            targetCell.orders = Math.max(targetCell.orders, h.total);
+            targetCell.rejected = Math.max(targetCell.rejected, h.failures);
+            targetCell.kind = "bad";
+          }
+        });
+
+        return { cells, treatment: buildTreatment(zone, cells, toPlane, fromPlane) };
+      }
+
+      function randomPointInCell(cell, rand) {
+        const { minX, minY, maxX, maxY } = bboxOf(cell.planeRing);
+        for (let k = 0; k < 30; k++) {
+          const x = minX + rand() * (maxX - minX);
+          const y = minY + rand() * (maxY - minY);
+          if (pointInRing([x, y], cell.planeRing)) return [x, y];
+        }
+        return cell.planeRing[Math.floor(cell.planeRing.length / 2)];
+      }
+
+      function buildTreatment(zone, cells, toPlane, fromPlane) {
+        if (!cells.length) return [];
+        const rand = mulberry32(zone.seed + 77);
+        const points = [];
+        const count = 18;
+        for (let i = 0; i < count; i++) {
+          const cell = cells[Math.floor(rand() * cells.length)];
+          const [x, y] = randomPointInCell(cell, rand);
+          const [lat, lng] = fromPlane([x, y]);
+          const r = rand();
+          const status = r < 0.56 ? "delivered" : r < 0.76 ? "inprogress" : r < 0.9 ? "rejected" : "cancelled";
+          points.push({
+            lat,
+            lng,
+            status,
+            orderId: 10200 + Math.floor(rand() * 80),
+          });
+        }
+        return points;
+      }
+
+      function cellStyle(zone, cell) {
+        if (state.mode === "analyse") {
+          const rejectRate = cell.rejected / Math.max(1, cell.orders);
+          const deliveryRate = cell.delivered / Math.max(1, cell.orders);
+          if (cell.hot || rejectRate > 0.35) {
+            return { color: "#fb7185", weight: cell.hot ? 1.5 : 1, opacity: 0.9, fillColor: "#fb7185", fillOpacity: cell.hot ? 0.38 : 0.3, className: "cell bad" };
+          }
+          if (rejectRate > 0.2) {
+            return { color: "#fbbf24", weight: 0.8, opacity: 0.7, fillColor: "#fbbf24", fillOpacity: 0.24, className: "cell warn" };
+          }
+          if (deliveryRate > 0.62) {
+            return { color: "#34d399", weight: 0.6, opacity: 0.55, fillColor: "#34d399", fillOpacity: 0.2, className: "cell ok" };
+          }
+          return { color: "rgba(109,124,255,.35)", weight: 0.5, opacity: 0.4, fillColor: "#6d7cff", fillOpacity: 0.07, className: "cell" };
+        }
+        if (state.mode === "traitement") {
+          return {
+            color: cell.hot ? "#fb7185" : "rgba(109,124,255,.35)",
+            weight: cell.hot ? 1.4 : 0.5,
+            opacity: cell.hot ? 0.9 : 0.4,
+            fillColor: cell.hot ? "#fb7185" : "#6d7cff",
+            fillOpacity: cell.hot ? 0.28 : 0.05,
+            className: "cell " + (cell.hot ? "bad" : "plain"),
+          };
+        }
+        return {
+          color: cell.hot ? "#fb7185" : "rgba(52,211,153,.45)",
+          weight: cell.hot ? 1.4 : 0.5,
+          opacity: cell.hot ? 0.9 : 0.45,
+          fillColor: cell.hot ? "#fb7185" : "#34d399",
+          fillOpacity: cell.hot ? 0.26 : 0.09,
+          className: "cell " + (cell.hot ? "bad" : "ok"),
+        };
+      }
+
+      function renderCard(zone) {
+        const isCut = zone.status === "cut";
+        const maxRate = rate(zone);
+        return `
+          <article class="zone-card ${isCut ? "cut" : ""} ${zone.extended ? "extended" : ""}" data-zone="${zone.id}" data-status="${zone.status}">
+            <div class="zone-head">
+              <div>
+                <div class="zone-title">
+                  <h2>${zone.name}</h2>
+                  <span class="cc">${zone.country}</span>
+                  ${state.mode === "analyse" ? '<span class="cc" style="border-color:rgba(251,113,133,.4);color:#fecdd3">ANALYSE</span>' : ""}
+                  ${zone.extended ? '<span class="cc" style="border-color:rgba(52,211,153,.4);color:#a7f3d0">MAILLE AFFINÉE</span>' : ""}
+                </div>
+                <p class="zone-sub">${zone.team} · ${zone.couriers} livreurs · limites réelles</p>
+              </div>
+              <span class="status ${isCut ? "cut" : "active"}"><span class="dot"></span>${isCut ? "FLUX COUPÉ" : "FLUX ACTIF"}</span>
+            </div>
+
+            <div class="zone-body">
+              <div class="zone-map" id="map-${zone.id}"></div>
+              <aside class="zone-stats">
+                <div class="stat-grid">
+                  <div class="stat"><span>Flux</span><b data-stat="flow">${zone.flow}</b></div>
+                  <div class="stat ok"><span>Livrées</span><b data-stat="delivered">${zone.delivered}</b></div>
+                  <div class="stat bad"><span>Rejets</span><b data-stat="failed">${zone.failed}</b></div>
+                  <div class="stat warn"><span>Annulées</span><b data-stat="cancelled">${zone.cancelled}</b></div>
+                  <div class="stat ${maxRate >= 78 ? "ok" : "warn"}"><span>Taux</span><b data-stat="rate">${maxRate}%</b></div>
+                  <div class="stat"><span>Cash</span><b data-stat="cash">${Math.round(zone.cash / 1000)}k</b></div>
+                </div>
+                ${renderBars(zone)}
+              </aside>
+            </div>
+
+            <div class="zone-diagnostic">
+              <span class="diag-mark">!</span>
+              <div class="diag-content">
+                <div><b>Cause probable :</b> ${zone.cause}</div>
+                <div style="margin-top:3px"><b>Action :</b> ${zone.action}</div>
+              </div>
+              <button class="btn blue diag-btn" data-action="investigate">Enquêter en profondeur</button>
+            </div>
+
+            ${zone.aiPlan ? `<div class="ai-plan"><b>Plan IA injecté</b><ul>${zone.aiPlan.map((p) => `<li>${p}</li>`).join("")}</ul></div>` : ""}
+
+            <div class="zone-actions">
+              <button class="btn good" data-action="extend">Affiner la maille</button>
+              <button class="btn ${isCut ? "good" : "danger"}" data-action="toggle">${isCut ? "Réactiver le flux" : "Couper le flux"}</button>
+              <button class="btn" data-action="analyse">Analyser cette zone</button>
+            </div>
+          </article>
+        `;
+      }
+
+      function renderBars(zone) {
+        const bars = [];
+        for (let i = 0; i < 7; i++) {
+          const p = pseudo(zone.seed + 3, i, 2);
+          const h = 16 + Math.floor(p * 20);
+          const fail = Math.floor(h * (0.15 + pseudo(zone.seed, i, 9) * 0.3));
+          bars.push(
+            `<div class="bar" title="J-${6 - i}"><u style="height:${fail}px"></u><i style="height:${Math.max(0, h - fail)}px"></i></div>`
+          );
+        }
+        return `<div class="bars">${bars.join("")}</div><div class="bar-label"><span>J-6</span><span>Aujourd'hui</span></div>`;
+      }
+
+      function destroyZoneMaps() {
+        zoneMaps.forEach((m) => m.remove());
+        zoneMaps.clear();
+      }
+
+      function renderZoneMap(zone) {
+        const el = document.getElementById("map-" + zone.id);
+        if (!el || !zone.ring) return;
+
+        const map = L.map(el, {
+          zoomControl: false,
+          attributionControl: false,
+          scrollWheelZoom: false,
+          doubleClickZoom: false,
+          boxZoom: false,
+          keyboard: false,
+          dragging: !L.Browser.mobile,
+        });
+        L.tileLayer(currentTileUrl(), { maxZoom: 17 }).addTo(map);
+        map.fitBounds(zone.ring.map(([lng, lat]) => [lat, lng]), { padding: [8, 8] });
+
+        // Limite réelle de la zone.
+        L.polygon(zone.ring.map(([lng, lat]) => [lat, lng]), {
+          color: "rgba(109,124,255,.65)",
+          weight: 1.3,
+          fill: false,
+          dashArray: "5 6",
+          interactive: false,
+        }).addTo(map);
+
+        const built = buildCells(zone);
+        const cells = built.cells;
+
+        cells.forEach((cell) => {
+          const style = cellStyle(zone, cell);
+          const polygon = L.polygon(cell.ring, style).addTo(map);
+          polygon.bindTooltip(
+            cell.hot
+              ? `<b>${cell.hotspot.label}</b><br>${cell.hotspot.failures} rejets / ${cell.hotspot.total} colis`
+              : `${cell.orders} colis · ${cell.rejected} rejet(s) · ${cell.delivered} livrée(s)`,
+            { sticky: true, className: "zone-tip", direction: "top" }
+          );
+          if (cell.hot) polygon.bringToFront();
+        });
+
+        // Hub.
+        const hubIcon = L.divIcon({
+          className: "",
+          iconSize: [0, 0],
+          html: '<div class="hub-marker"><span class="ring"></span><span class="dot"></span></div>',
+        });
+        L.marker([zone.lat, zone.lng], { icon: hubIcon, zIndexOffset: 900, interactive: false }).addTo(map);
+
+        // Flux et annulations : masqués en analyse ou si le flux de la zone est coupé.
+        if (state.mode !== "analyse" && zone.status !== "cut") {
+          const active = cells
+            .filter((c) => !c.hot)
+            .sort((a, b) => b.orders - a.orders)
+            .slice(0, 10);
+          active.forEach((cell, i) => {
+            const type = i % 4 === 3 ? "reroute" : "delivery";
+            L.polyline([[zone.lat, zone.lng], cell.center], {
+              color: type === "reroute" ? "#fbbf24" : "#34d399",
+              weight: type === "reroute" ? 1.2 : 1,
+              opacity: state.mode === "traitement" ? 0.28 : 0.55,
+              dashArray: "5 7",
+              className: "flow-line " + type,
+              interactive: false,
+            }).addTo(map);
+          });
+          zone.hotspots.forEach((h) => {
+            L.polyline([[h.lat, h.lng], [zone.lat, zone.lng]], {
+              color: "#fb7185",
+              weight: 1.5,
+              opacity: state.mode === "traitement" ? 0.45 : 0.85,
+              dashArray: "4 5",
+              className: "flow-line cancel",
+              interactive: false,
+            }).addTo(map);
+          });
+        }
+
+        // Points de traitement terrain.
+        const pointsToShow =
+          state.mode === "traitement"
+            ? built.treatment
+            : state.mode === "analyse"
+              ? built.treatment.filter((p) => p.status === "cancelled" || p.status === "rejected")
+              : [];
+        pointsToShow.forEach((p) => {
+          const marker = L.circleMarker([p.lat, p.lng], {
+            radius: p.status === "cancelled" ? 5 : 4,
+            className: "treatment-point " + p.status,
+            weight: 1.2,
+            fillOpacity: 1,
+          }).addTo(map);
+          marker.bindTooltip(
+            `<b>#${p.orderId}</b> · ${
+              p.status === "delivered"
+                ? "Livrée"
+                : p.status === "cancelled"
+                  ? "Annulée"
+                  : p.status === "rejected"
+                    ? "Rejetée"
+                    : "En cours"
+            }`,
+            { direction: "top", className: "zone-tip" }
+          );
+        });
+
+        // Marqueurs de points chauds : toujours visibles.
+        zone.hotspots.forEach((h) => {
+          const labelLeft = h.lng > zone.lng + 0.1;
+          const icon = L.divIcon({
+            className: "",
+            iconSize: [0, 0],
+            html:
+              '<div class="hotspot ' +
+              (labelLeft ? "label-left" : "") +
+              '"><span class="pulse"></span><span class="dot"></span>' +
+              '<span class="label">' +
+              h.label +
+              " · " +
+              h.failures +
+              " rejets</span></div>",
+          });
+          L.marker([h.lat, h.lng], { icon, zIndexOffset: 1000, interactive: false }).addTo(map);
+        });
+
+        setTimeout(() => map.invalidateSize(), 80);
+        zoneMaps.set(zone.id, map);
+      }
+
+      function createOverviewMap() {
+        const el = $("overview-map");
+        if (!el) return;
+        if (overviewMap) {
+          overviewMap.remove();
+          overviewMap = null;
+        }
+        overviewMap = L.map(el, {
+          zoomControl: false,
+          attributionControl: false,
+          scrollWheelZoom: false,
+          dragging: true,
+          keyboard: false,
+        });
+        L.tileLayer(currentTileUrl(), { maxZoom: 16 }).addTo(overviewMap);
+        overviewMap.fitBounds(
+          L.latLngBounds([
+            [4.5, -18.5],
+            [15.5, 15.5],
+          ]),
+          { padding: [18, 18] }
+        );
+
+        zones.forEach((zone) => {
+          if (zone.ring) {
+            L.polygon(zone.ring.map(([lng, lat]) => [lat, lng]), {
+              color: zone.status === "cut" ? "rgba(251,113,133,.8)" : "rgba(52,211,153,.7)",
+              weight: 1,
+              fillColor: zone.status === "cut" ? "#fb7185" : "#34d399",
+              fillOpacity: 0.1,
+              interactive: false,
+            }).addTo(overviewMap);
+          }
+
+          const posClass =
+            zone.labelPos === "left"
+              ? " label-left"
+              : zone.labelPos === "down"
+                ? " label-down"
+                : "";
+          const icon = L.divIcon({
+            className: "",
+            iconSize: [0, 0],
+            html:
+              '<div class="overview-marker ' +
+              (zone.status === "cut" ? "cut" : "") +
+              posClass +
+              '"><span class="od"></span><span class="ol">' +
+              zone.name +
+              " · " +
+              zone.country +
+              "</span></div>",
+          });
+          const marker = L.marker([zone.lat, zone.lng], { icon }).addTo(overviewMap);
+          marker.on("click", () => {
+            const card = document.querySelector('[data-zone="' + zone.id + '"]');
+            if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+          });
+        });
+
+        const links = [
+          ["lome", "cotonou"],
+          ["lome", "abidjan"],
+          ["cotonou", "abidjan"],
+        ];
+        links.forEach(([a, b]) => {
+          const za = zones.find((z) => z.id === a);
+          const zb = zones.find((z) => z.id === b);
+          if (!za || !zb) return;
+          L.polyline([[za.lat, za.lng], [zb.lat, zb.lng]], {
+            color: "rgba(109,124,255,.4)",
+            weight: 1,
+            dashArray: "4 7",
+            interactive: false,
+          }).addTo(overviewMap);
+        });
+
+        setTimeout(() => overviewMap.invalidateSize(), 120);
+      }
+
+      function render() {
+        destroyZoneMaps();
+        const visible = zones.filter((z) => {
+          if (state.filter === "active") return z.status === "active";
+          if (state.filter === "cut") return z.status === "cut";
+          if (state.filter === "critical") return z.hotspots.some((h) => h.failures / Math.max(1, h.total) >= 0.4);
+          return true;
+        });
+        grid.innerHTML = visible.map(renderCard).join("");
+        updateKpis();
+        updateDiagnostics();
+        requestAnimationFrame(() => visible.forEach(renderZoneMap));
+      }
+
+      function updateKpis() {
+        const totalFlow = zones.reduce((a, z) => a + z.flow, 0);
+        const totalFailed = zones.reduce((a, z) => a + z.failed, 0);
+        const totalDelivered = zones.reduce((a, z) => a + z.delivered, 0);
+        const totalCash = zones.reduce((a, z) => a + z.cash, 0);
+        $("kpi-zones").textContent = String(zones.length);
+        $("kpi-flow").textContent = totalFlow.toLocaleString("fr-FR");
+        $("kpi-failed").textContent = totalFailed.toLocaleString("fr-FR");
+        $("kpi-rate").textContent = Math.round((totalDelivered / Math.max(1, totalFlow)) * 100) + "%";
+        $("kpi-cash").textContent = Math.round(totalCash / 1000000) + "M";
+        const ctx = $("ctx-zones");
+        if (ctx) ctx.textContent = zones.length + " zones";
+      }
+
+      function updateDiagnostics() {
+        const all = zones.flatMap((z) =>
+          z.hotspots.map((h) => ({ ...h, zone: z.name, cut: z.status === "cut" }))
+        );
+        all.sort((a, b) => b.failures - a.failures);
+        $("diag-list").innerHTML = all
+          .slice(0, 4)
+          .map(
+            (h) =>
+              `<span class="diag-pill">${h.cut ? "FLUX COUPÉ · " : ""}${h.zone} · ${h.label} <b>${h.failures}/${h.total}</b></span>`
+          )
+          .join("");
+      }
+
+      function setMode(mode) {
+        state.mode = mode;
+        document.body.classList.toggle("mode-analyse", mode === "analyse");
+        document.body.classList.toggle("mode-traitement", mode === "traitement");
+        document.body.classList.toggle("mode-flux", mode === "flux");
+        document.querySelectorAll(".mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+        const desc = $("mode-desc");
+        const hint = $("mode-hint");
+        if (mode === "flux") {
+          desc.innerHTML = "<b>Étape 1 · Flux</b> — lignes d'action logistiques, annulations en rouge, réaffectations en ambre.";
+          hint.textContent = "Les hubs et les flux montrent comment les commandes circulent.";
+        } else if (mode === "traitement") {
+          desc.innerHTML = "<b>Étape 2 · Traitement</b> — points de traitement terrain : livrée, en cours, rejetée, annulée.";
+          hint.textContent = "Chaque point représente une commande traitée sur le terrain.";
+        } else {
+          desc.innerHTML = "<b>Étape 3 · Analyse</b> — flux coupés. Les cellules sont colorées selon la densité de rejet ou de livraison.";
+          hint.textContent = "Objectif : isoler la cause, lire l'impact logistique et corriger vite.";
+        }
+        render();
+        if (mode === "analyse") toast("Flux coupés. Densités de rejet et diagnostic affichés.");
+        else if (mode === "traitement") toast("Points de traitement terrain affichés.");
+        else toast("Flux et actions réactivés.");
+      }
+
+      grid.addEventListener("click", (event) => {
+        const btn = event.target.closest("button[data-action]");
+        if (!btn) return;
+        const card = btn.closest(".zone-card");
+        const zone = zones.find((z) => z.id === card.dataset.zone);
+        if (!zone) return;
+
+        if (btn.dataset.action === "toggle") {
+          zone.status = zone.status === "cut" ? "active" : "cut";
+          toast(zone.status === "cut" ? "Flux coupé : analyse des points chauds maintenue." : "Flux réactivé : reprise des opérations.");
+          render();
+        }
+
+        if (btn.dataset.action === "extend") {
+          zone.cellBoost = (zone.cellBoost || 0) + 6;
+          zone.extended = true;
+          toast("Maille affinée : +6 cellules dans la même limite réelle.");
+          render();
+        }
+
+        if (btn.dataset.action === "analyse") {
+          setMode("analyse");
+          setTimeout(() => {
+            const fresh = document.querySelector('[data-zone="' + zone.id + '"]');
+            if (fresh) fresh.scrollIntoView({ behavior: "smooth", block: "center" });
+          }, 300);
+        }
+
+        if (btn.dataset.action === "investigate") {
+          openAI(zone.id);
+        }
+      });
+
+      document.querySelectorAll("[data-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.filter = btn.dataset.filter;
+          document.querySelectorAll("[data-filter]").forEach((b) => b.classList.toggle("active", b === btn));
+          render();
+        });
+      });
+
+      document.querySelectorAll(".mode-btn").forEach((btn) => {
+        btn.addEventListener("click", () => setMode(btn.dataset.mode));
+      });
+
+      // ---------- Thème & mode agrandi ----------
+      function updateThemeButton() {
+        const btn = $("theme-toggle");
+        if (btn) btn.textContent = state.theme === "light" ? "Sombre" : "Clair";
+      }
+      function applyTheme(theme, rerender = true) {
+        state.theme = theme;
+        document.documentElement.dataset.theme = theme;
+        try {
+          localStorage.setItem("waritrack_zones_theme", theme);
+        } catch {}
+        updateThemeButton();
+        if (rerender && boundariesReady) {
+          createOverviewMap();
+          render();
+        }
+      }
+      function setExpanded(next) {
+        state.expanded = next;
+        document.body.classList.toggle("expanded", next);
+        const btn = $("expand-toggle");
+        if (btn) btn.textContent = next ? "Réduire" : "Agrandir";
+        setTimeout(() => zoneMaps.forEach((m) => m.invalidateSize()), 350);
+        toast(next ? "Mode agrandi : cartes en pleine largeur." : "Vue compacte restaurée.");
+      }
+
+      // ---------- Enquête IA ----------
+      function aiContextText(zone) {
+        return `${zone.flow} colis · ${zone.failed} rejets (${Math.round((zone.failed / Math.max(1, zone.flow)) * 100)}%) · ${zone.cancelled} annulations`;
+      }
+      function aiSummary(zone) {
+        const top = zone.hotspots.slice().sort((a, b) => b.failures - a.failures)[0];
+        const perCourier = Math.round(zone.flow / Math.max(1, zone.couriers));
+        return `J'ai ouvert l'enquête sur ${zone.name} (${zone.country}).\n\n${aiContextText(zone)}. Charge moyenne : ${perCourier} colis par livreur.\n\nSignal fort : ${top.label} concentre ${top.failures} rejets sur ${top.total} colis. Cause probable : ${zone.cause}\n\nLecture logistique : les rejets se concentrent sur peu de cellules, ce qui pointe vers un problème local d'adresse ou de couverture, pas un problème général de la zone.\n\nPlan recommandé :\n1. ${zone.action}\n2. Contrôler les repères GPS et les notes des cellules rouges.\n3. Suivre le taux de rejet sur 7 jours et réaffecter un livreur si la densité reste supérieure à 20 %.`;
+      }
+      function aiReply(zone, question) {
+        const q = question.toLowerCase();
+        const perCourier = Math.round(zone.flow / Math.max(1, zone.couriers));
+        const top = zone.hotspots.slice().sort((a, b) => b.failures - a.failures)[0];
+        if (q.includes("adresse") || q.includes("gps") || q.includes("repère") || q.includes("repere")) {
+          return `Les rejets de ${zone.name} sont concentrés sur ${top.label} (${top.failures}/${top.total}). La cause la plus probable est l'adresse : repère incomplet, quartier mal orthographié ou point GPS absent.\n\nJe recommande :\n1. Appel de confirmation systématique avant expédition sur les cellules rouges.\n2. Repère GPS ou point de référence obligatoire.\n3. Vérifier les notes de livraison des 10 derniers rejets pour confirmer le motif dominant.`;
+        }
+        if (q.includes("livreur") || q.includes("couverture") || q.includes("charge")) {
+          return `La zone ${zone.name} traite ${zone.flow} colis pour ${zone.couriers} livreurs, soit ${perCourier} colis par livreur. ${perCourier > 20 ? "La charge est élevée : un renfort sur le créneau de pointe est justifié." : "La charge moyenne reste contenue, mais elle est probablement inégale selon les cellules."}\n\nJe vérifierais la charge par livreur, les zones où le même livreur enchaîne les échecs, et les créneaux où les rejets augmentent.`;
+        }
+        if (q.includes("créneau") || q.includes("creneau") || q.includes("heure") || q.includes("moment")) {
+          return `Les rejets ne sont pas seulement géographiques : ils peuvent être horaires. Sur ${zone.name}, je comparerais les rejets par créneau (matin, 15h–18h, soir) et par jour. Si la densité de rejet monte sur un créneau précis, il faut décaler la promesse de livraison ou ajouter un livreur sur ce créneau.`;
+        }
+        if (q.includes("campagne") || q.includes("flux") || q.includes("coup")) {
+          return `Le flux de ${zone.name} est ${zone.status === "cut" ? "actuellement coupé" : "actif"}. Si tu réactives, fais-le par vagues de 20 colis, en surveillant ${top.label}. Une réactivation brutale peut saturer le terrain et masquer la cause réelle des rejets.`;
+        }
+        if (q.includes("cash") || q.includes("argent") || q.includes("encaiss")) {
+          return `Le cash en circulation sur ${zone.name} est d'environ ${Math.round(zone.cash / 1000)}k. Le risque principal n'est pas le montant, mais l'écart entre les colis livrés, les annulations et les versements. Je rapprocherais les rejets des mouvements de caisse pour détecter une anomalie de traitement.`;
+        }
+        return `Voici ma lecture de ${zone.name} : ${aiContextText(zone)}. Le point critique est ${top.label} (${top.failures}/${top.total}). ${zone.cause}\n\nPose-moi une question sur les adresses, les livreurs, les créneaux, la campagne ou le cash, et je te sors l'analyse correspondante.`;
+      }
+      function appendAiMessage(role, text) {
+        const thread = $("ai-thread");
+        const el = document.createElement("div");
+        el.className = "ai-msg " + role;
+        if (role === "ai") {
+          el.innerHTML = '<span class="ai-tag">ANALYSTE WARITRACK</span>' + text;
+        } else {
+          el.textContent = text;
+        }
+        thread.appendChild(el);
+        thread.scrollTop = thread.scrollHeight;
+      }
+      function openAI(zoneId) {
+        const zone = zones.find((z) => z.id === zoneId) || zones[0];
+        if (!zone) return;
+        state.aiZone = zone.id;
+        $("ai-title").textContent = `${zone.country} · ${zone.name}`;
+        $("ai-ctx-flow").textContent = zone.flow;
+        $("ai-ctx-failed").textContent = zone.failed;
+        $("ai-ctx-rate").textContent = rate(zone) + "%";
+        $("ai-zone-select").value = zone.id;
+        const thread = $("ai-thread");
+        thread.innerHTML = "";
+        appendAiMessage("ai", aiSummary(zone));
+        $("ai-drawer").classList.add("open");
+        $("ai-backdrop").classList.add("open");
+        $("ai-drawer").setAttribute("aria-hidden", "false");
+        $("ai-input").focus();
+      }
+      function closeAI() {
+        $("ai-drawer").classList.remove("open");
+        $("ai-backdrop").classList.remove("open");
+        $("ai-drawer").setAttribute("aria-hidden", "true");
+      }
+      function sendAI() {
+        const input = $("ai-input");
+        const text = input.value.trim();
+        if (!text) return;
+        const zone = zones.find((z) => z.id === state.aiZone) || zones[0];
+        appendAiMessage("user", text);
+        input.value = "";
+        if (EMBEDDED) {
+          window.parent.postMessage({ type: "WARITRACK_AI_ASK", zoneId: zone.id, question: text }, "*");
+          if (window.__zoneAiTimer) clearTimeout(window.__zoneAiTimer);
+          window.__zoneAiTimer = setTimeout(() => {
+            appendAiMessage("ai", aiReply(zone, text));
+            window.__zoneAiTimer = null;
+          }, 6000);
+        } else {
+          setTimeout(() => appendAiMessage("ai", aiReply(zone, text)), 450);
+        }
+      }
+      function injectPlan() {
+        const zone = zones.find((z) => z.id === state.aiZone);
+        if (!zone) return;
+        zone.aiPlan = [
+          zone.action,
+          "Contrôle GPS et repère obligatoire sur les cellules rouges.",
+          "Suivi quotidien du taux de rejet sur 7 jours.",
+          "Réaffecter un livreur si la densité de rejet reste > 20 %.",
+        ];
+        render();
+        toast("Plan IA injecté dans " + zone.name + ".");
+      }
+      function buildAiZoneSelect() {
+        const sel = $("ai-zone-select");
+        sel.innerHTML = zones.map((z) => `<option value="${z.id}">${z.country} · ${z.name}</option>`).join("");
+        sel.addEventListener("change", () => openAI(sel.value));
+      }
+
+      $("theme-toggle").addEventListener("click", () => applyTheme(state.theme === "light" ? "dark" : "light"));
+      $("expand-toggle").addEventListener("click", () => setExpanded(!state.expanded));
+      $("ai-open").addEventListener("click", () => openAI(state.aiZone || zones[0].id));
+      $("ai-close").addEventListener("click", closeAI);
+      $("ai-backdrop").addEventListener("click", closeAI);
+      $("ai-send").addEventListener("click", sendAI);
+      $("ai-input").addEventListener("keydown", (event) => {
+        if (event.key === "Enter") sendAI();
+      });
+      $("ai-inject").addEventListener("click", injectPlan);
+
+      window.addEventListener("message", (event) => {
+        const data = event.data || {};
+        if (data.type === "WARITRACK_AI_ANSWER" && data.text) {
+          if (window.__zoneAiTimer) {
+            clearTimeout(window.__zoneAiTimer);
+            window.__zoneAiTimer = null;
+          }
+          appendAiMessage("ai", data.text);
+        }
+        if (data.type === "WARITRACK_THEME" && (data.theme === "light" || data.theme === "dark")) {
+          applyTheme(data.theme, true);
+        }
+      });
+
+      let toastTimer = null;
+      function toast(text) {
+        const el = $("toast");
+        el.textContent = text;
+        el.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove("show"), 2400);
+      }
+
+      // Simulation live : uniquement en flux/traitement.
+      setInterval(() => {
+        if (state.mode === "analyse") return;
+        zones.forEach((z) => {
+          if (z.status !== "active") return;
+          z.flow += Math.floor(Math.random() * 3);
+          z.delivered += Math.random() > 0.35 ? 1 : 0;
+          z.failed += Math.random() > 0.8 ? 1 : 0;
+          z.cancelled += Math.random() > 0.9 ? 1 : 0;
+          z.cash += 8000 + Math.floor(Math.random() * 42000);
+        });
+        updateKpis();
+        updateDiagnostics();
+        zones.forEach((z) => {
+          const card = document.querySelector('[data-zone="' + z.id + '"]');
+          if (!card) return;
+          const set = (key, value) => {
+            const el = card.querySelector('[data-stat="' + key + '"]');
+            if (el) el.textContent = value;
+          };
+          set("flow", z.flow);
+          set("delivered", z.delivered);
+          set("failed", z.failed);
+          set("cancelled", z.cancelled);
+          set("rate", rate(z) + "%");
+          set("cash", Math.round(z.cash / 1000) + "k");
+        });
+      }, 4200);
+
+      (async function init() {
+        let savedTheme = "dark";
+        try {
+          savedTheme = localStorage.getItem("waritrack_zones_theme") || "dark";
+        } catch {}
+        applyTheme(savedTheme, false);
+        const sourceEl = $("ctx-source");
+        if (sourceEl) sourceEl.textContent = document.body.dataset.dataSource === "live" ? "LIVE" : "DÉMO";
+        buildAiZoneSelect();
+        await loadBoundaries();
+        if (!boundariesReady) return;
+        $("loading").classList.add("hidden");
+        createOverviewMap();
+        setMode("flux");
+      })();
+    })();
+  </script>
+</body>
+</html>

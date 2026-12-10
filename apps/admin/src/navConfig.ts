@@ -17,6 +17,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "orders", label: "Commandes" },
   { key: "ai_assistant", label: "Analyste IA & Bilans", shortLabel: "IA Business" },
   { key: "performance", label: "Performance" },
+  { key: "zone_intelligence", label: "Zone Intelligence", shortLabel: "Zones" },
   { key: "teams", label: "Équipes & Sheets", shortLabel: "Équipes" },
   { key: "users", label: "Utilisateurs & Accès", shortLabel: "Accès" },
   { key: "caisse", label: "Caisse & Versements", shortLabel: "Caisse" },
@@ -27,4 +28,4 @@ export const NAV_ITEMS: NavItem[] = [
 ];
 
 // Pages réellement construites
-export const ENABLED_KEYS = ["overview", "comptabilite", "orders", "ai_assistant", "performance", "teams", "users", "caisse", "remuneration", "settings", "landing", "health"];
+export const ENABLED_KEYS = ["overview", "comptabilite", "orders", "ai_assistant", "performance", "teams", "users", "caisse", "remuneration", "settings", "landing", "health", "zone_intelligence"];

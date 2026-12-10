@@ -64,7 +64,7 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,png,svg,ico,woff2,mp3}"],
         globIgnores: ["**/firebase-messaging-sw.js"],
         navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/__/, /^\/firebase-messaging-sw\.js$/, /\/api\//],
+        navigateFallbackDenylist: [/^\/__/, /^\/firebase-messaging-sw\.js$/, /\/api\//, /^\/zone-intelligence\.html$/],
         cleanupOutdatedCaches: true,
         skipWaiting: true,
         clientsClaim: true,

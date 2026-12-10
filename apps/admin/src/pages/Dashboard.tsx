@@ -56,6 +56,7 @@ import AiAssistant from "./AiAssistant";
 import ComptabiliteStock from "./ComptabiliteStock";
 import LandingPage from "./LandingPage";
 import SanteSysteme from "./SanteSysteme";
+import ZoneIntelligence from "./ZoneIntelligence";
 import PeriodSelector, { type Period, periodRangeMs, periodLabel } from "../components/PeriodSelector";
 
 interface DashboardProps {
@@ -91,6 +92,10 @@ const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
   performance: {
     title: "Performance des Opérateurs",
     subtitle: "Taux de closing des closeuses, rapidité d'appel et efficacité des livreurs",
+  },
+  zone_intelligence: {
+    title: "Zone Intelligence",
+    subtitle: "Cartographie réelle, flux terrain, traitement et enquête IA par zone",
   },
   users: {
     title: "Utilisateurs & Accès",
@@ -703,6 +708,14 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
               orders={orders}
               allOrders={allOrders}
               period={period}
+            />
+          ) : page === "zone_intelligence" ? (
+            <ZoneIntelligence
+              workspaceId={workspaceId}
+              teams={teams}
+              orders={allOrders}
+              closeuses={closeuses}
+              livreurs={livreurs}
             />
           ) : page === "performance" ? (
             <PerformanceEmployes team={activeTeam} closeuses={closeuses} livreurs={livreurs} orders={allOrders} />

@@ -16,6 +16,7 @@ import {
   Search,
   X,
   Activity,
+  Radar,
 } from "lucide-react";
 import { NAV_ITEMS, ENABLED_KEYS } from "../navConfig";
 
@@ -42,6 +43,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   settings: Settings,
   landing: Globe,
   health: Activity,
+  zone_intelligence: Radar,
 };
 
 export default function MobileNav({

@@ -21,6 +21,7 @@ import {
   PanelLeftOpen,
   Calculator,
   Activity,
+  Radar,
 } from "lucide-react";
 
 interface SidebarProps {
@@ -59,6 +60,7 @@ const GROUPS: NavGroup[] = [
     items: [
       { key: "orders", label: "Commandes", icon: ShoppingBag },
       { key: "performance", label: "Performance", icon: BarChart3 },
+      { key: "zone_intelligence", label: "Zone Intelligence", icon: Radar },
     ],
   },
   {
