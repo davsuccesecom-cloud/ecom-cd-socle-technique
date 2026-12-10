@@ -24,7 +24,6 @@ import {
   Sparkles,
   Users,
   CheckCircle,
-  Menu,
 } from "lucide-react";
 import AfricaNetworkMap3D from "../components/AfricaNetworkMap3D";
 import LegalPrivacyModal, { type LegalTab } from "../components/LegalPrivacyModal";
@@ -235,7 +234,6 @@ export default function LandingPage({
   const [legalModalTab, setLegalModalTab] = useState<LegalTab | null>(null);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [comparisonMode, setComparisonMode] = useState<"avec" | "sans">("avec");
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [activeShowcaseIndex, setActiveShowcaseIndex] = useState(0);
 
   // Simulateur interactif de rentabilité
@@ -283,14 +281,14 @@ export default function LandingPage({
   return (
     <div className="min-h-screen bg-[#050814] text-slate-100 selection:bg-indigo-500 selection:text-white overflow-x-hidden font-sans">
       {/* 1. BARRE DE NAVIGATION GLASSMORPHIC SOMBRE */}
-      <header className="sticky top-0 z-50 border-b border-white/10 bg-[#050814]">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
+      <header className="sticky top-0 z-50 border-b border-white/10 bg-[#050814]/85 backdrop-blur-2xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3">
             <WariTrackLogo size="lg" variant="full" roundedBadge subtitle="Cash & Logistics OS" />
             <button
               type="button"
               onClick={() => setShowWhatsNew(true)}
-              className="hidden items-center gap-1 px-1 py-0.5 text-[10px] font-semibold text-sky-300 transition hover:text-sky-200 sm:inline-flex"
+              className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 text-[10px] font-bold text-sky-300 hover:bg-sky-500/30 transition cursor-pointer hidden sm:inline-flex items-center gap-1"
               title="Consulter les nouveautés de la mise à jour v3.2"
             >
               <Sparkles className="h-3 w-3 text-sky-400" />
@@ -298,120 +296,67 @@ export default function LandingPage({
             </button>
           </div>
 
-          <nav className="hidden items-center gap-6 text-xs font-semibold text-slate-200 xl:flex">
-            <a href="#fonctionnalites" className="whitespace-nowrap hover:text-white transition-colors">
+          <nav className="hidden items-center gap-7 text-xs font-semibold text-slate-200 md:flex">
+            <a href="#fonctionnalites" className="hover:text-white transition-colors">
               Fonctionnalités
             </a>
-            <a href="#showcase-logiciel" className="whitespace-nowrap hover:text-white transition-colors">
+            <a href="#showcase-logiciel" className="hover:text-white transition-colors">
               Démonstration
             </a>
-            <a href="#pourquoi-nous" className="whitespace-nowrap hover:text-white transition-colors">
+            <a href="#pourquoi-nous" className="hover:text-white transition-colors">
               Pourquoi Nous
             </a>
-            <a href="#comparatif-cod" className="whitespace-nowrap hover:text-white transition-colors">
+            <a href="#comparatif-cod" className="hover:text-white transition-colors">
               Comparatif
             </a>
-            <a href="#simulateur-roi" className="whitespace-nowrap hover:text-white transition-colors">
+            <a href="#simulateur-roi" className="hover:text-white transition-colors">
               Simulateur
             </a>
             <button
               type="button"
               onClick={() => setLegalModalTab("privacy")}
-              className="whitespace-nowrap text-slate-300 hover:text-indigo-300 transition-colors"
+              className="text-slate-300 hover:text-indigo-300 transition-colors"
             >
               Conformité RGPD
             </button>
           </nav>
 
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={openAuth}
-              className="hidden lg:inline-block text-xs font-bold text-slate-200 hover:text-white transition whitespace-nowrap"
+              className="hidden sm:inline-block text-xs font-bold text-slate-200 hover:text-white transition"
             >
               Connexion
             </button>
             <button
               type="button"
               onClick={openAuth}
-              className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-indigo-500 sm:px-4"
+              className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 hover:opacity-95 px-4 py-2 text-xs font-bold text-white shadow-md shadow-indigo-500/25 transition-all"
             >
               <span>{isAuthenticatedPreview ? "Poste Direction" : "Commencer"}</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
-            <button
-              type="button"
-              onClick={() => setMobileNavOpen((v) => !v)}
-              aria-expanded={mobileNavOpen}
-              aria-controls="waritrack-mobile-nav"
-              aria-label={mobileNavOpen ? "Fermer le menu" : "Ouvrir le menu"}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 text-slate-200 transition hover:bg-white/10 xl:hidden"
-            >
-              {mobileNavOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-            </button>
           </div>
         </div>
-
-        {mobileNavOpen && (
-          <div
-            id="waritrack-mobile-nav"
-            className="max-h-[calc(100vh-5rem)] overflow-y-auto border-t border-white/10 bg-[#050814] px-4 pb-5 pt-2 xl:hidden"
-          >
-            <nav className="flex flex-col" aria-label="Sections du site (mobile)">
-              {[
-                { href: "#fonctionnalites", label: "Fonctionnalités" },
-                { href: "#showcase-logiciel", label: "Démonstration" },
-                { href: "#pourquoi-nous", label: "Pourquoi Nous" },
-                { href: "#comparatif-cod", label: "Comparatif" },
-                { href: "#simulateur-roi", label: "Simulateur" },
-              ].map((link) => (
-                <a
-                  key={link.href}
-                  href={link.href}
-                  onClick={() => setMobileNavOpen(false)}
-                  className="rounded-lg px-3 py-3 text-sm font-semibold text-slate-200 transition hover:bg-white/5 hover:text-white"
-                >
-                  {link.label}
-                </a>
-              ))}
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileNavOpen(false);
-                  setLegalModalTab("privacy");
-                }}
-                className="rounded-lg px-3 py-3 text-left text-sm font-semibold text-slate-200 transition hover:bg-white/5 hover:text-white"
-              >
-                Conformité RGPD
-              </button>
-            </nav>
-            <div className="mt-2 grid gap-2 border-t border-white/10 pt-4">
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileNavOpen(false);
-                  openAuth();
-                }}
-                className="inline-flex min-h-[46px] items-center justify-center rounded-lg border border-white/15 px-4 text-sm font-bold text-white transition hover:bg-white/10"
-              >
-                Connexion
-              </button>
-            </div>
-          </div>
-        )}
       </header>
 
       {/* 2. HERO PRINCIPAL AÉRÉ (STRUCTURE TASKGO EN THÈME NOIR PROFOND) */}
-      <section className="relative pt-12 pb-16 lg:pt-20 lg:pb-24 text-center">
+      <section className="relative overflow-hidden pt-12 pb-16 lg:pt-20 lg:pb-24 text-center">
+        {/* Halo Néon Bleu & Lavande Royal dans l'obscurité */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[680px] bg-[radial-gradient(ellipse_75%_50%_at_50%_-10%,rgba(99,102,241,0.28),rgba(147,51,234,0.15),transparent)]" />
+
         <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6">
-          <p className="mb-6 text-[11px] font-bold uppercase tracking-[0.18em] text-indigo-300 sm:text-xs">
-            Système d&apos;exploitation e-commerce COD · Afrique
-          </p>
+          {/* Badge Pill supérieur */}
+          <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-4 py-1.5 text-xs font-semibold text-indigo-300 shadow-sm backdrop-blur-md mb-6">
+            <span className="h-2 w-2 rounded-full bg-indigo-400 animate-pulse" />
+            <span>Système d'Exploitation E-Commerce COD Afrique</span>
+          </div>
 
           {/* Titre 2 lignes TaskGo en typographie sans-serif propre */}
           <h1 className="mx-auto max-w-4xl text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-white leading-[1.12] sm:leading-[1.10]">
             Simplifiez Votre E-Commerce COD <br />
-            <span className="text-indigo-300">
+            <span className="bg-gradient-to-r from-indigo-400 via-purple-300 to-indigo-400 bg-clip-text text-transparent">
               Boostez Vos Encaissements
             </span>
           </h1>
@@ -427,7 +372,7 @@ export default function LandingPage({
             <button
               type="button"
               onClick={openAuth}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-7 py-3.5 text-sm font-bold text-white transition-colors hover:bg-indigo-500"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 hover:opacity-95 px-7 py-3.5 text-sm font-bold text-white shadow-xl shadow-indigo-500/30 transition-all"
             >
               <span>Commencer Gratuitement</span>
               <ArrowRight className="h-4 w-4" />
@@ -435,39 +380,42 @@ export default function LandingPage({
 
             <a
               href="#showcase-logiciel"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg border border-white/20 px-6 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-white/10"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full border border-white/25 bg-white/10 hover:bg-white/15 px-6 py-3.5 text-sm font-semibold text-white shadow-sm backdrop-blur-md transition-all"
             >
               <span>Explorer la Démo</span>
               <ChevronRight className="h-4 w-4" />
             </a>
           </div>
 
-          {/* Points clés du produit, sans habillage décoratif */}
-          <div className="mx-auto mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs font-medium text-slate-300">
-            <span className="inline-flex items-center gap-1.5">
-              <Bot className="h-3.5 w-3.5 text-slate-400" /> Analyste Direction IA
+          {/* 4 Badges Flottants TaskGo (Version Sombre) */}
+          <div className="mx-auto mt-8 flex flex-wrap items-center justify-center gap-2.5 max-w-3xl">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-purple-500/30 bg-purple-500/10 px-3 py-1 text-xs font-semibold text-purple-300 backdrop-blur-md">
+              <Bot className="h-3.5 w-3.5 text-purple-400" /> Analyste Direction IA
             </span>
-            <span className="inline-flex items-center gap-1.5">
-              <PhoneCall className="h-3.5 w-3.5 text-slate-400" /> Closeuse WhatsApp 1-Clic
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300 backdrop-blur-md">
+              <PhoneCall className="h-3.5 w-3.5 text-emerald-400" /> Closeuse WhatsApp 1-Clic
             </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Truck className="h-3.5 w-3.5 text-slate-400" /> Livreur terrain &amp; bordereau
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-500/30 bg-blue-500/10 px-3 py-1 text-xs font-semibold text-blue-300 backdrop-blur-md">
+              <Truck className="h-3.5 w-3.5 text-blue-400" /> Livreur Terrain & Bordereau
             </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Zap className="h-3.5 w-3.5 text-slate-400" /> Flux Shopify &amp; Meta CAPI
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 text-xs font-semibold text-indigo-300 backdrop-blur-md">
+              <Zap className="h-3.5 w-3.5 text-indigo-400" /> Flux Shopify & Meta CAPI
             </span>
           </div>
 
           {/* 3. SHOWCASE LOGICIEL PRINCIPAL EN CADRE VITRÉ SOMBRE (STRUCTURE TASKGO) */}
           <div id="showcase-logiciel" className="relative mx-auto mt-12 max-w-5xl text-left">
-            <div className="rounded-2xl border border-white/10 bg-[#0a101f] p-3 sm:p-5">
+            {/* Lueur arrière */}
+            <div className="absolute inset-x-8 top-10 h-72 rounded-full bg-gradient-to-r from-indigo-600/30 via-purple-600/20 to-emerald-500/20 blur-3xl opacity-75 pointer-events-none" />
+
+            <div className="relative rounded-3xl border border-white/15 bg-gradient-to-b from-[#0c1426] via-[#080d1a] to-[#050814] p-3 sm:p-5 shadow-2xl shadow-indigo-500/15 backdrop-blur-2xl">
               {/* Barre supérieure style fenêtre TaskGo */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3 mb-4">
                 {/* 3 Dots macOS */}
                 <div className="hidden sm:flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-white/20" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-white/20" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-white/20" />
+                  <span className="h-3 w-3 rounded-full bg-rose-500/80" />
+                  <span className="h-3 w-3 rounded-full bg-amber-500/80" />
+                  <span className="h-3 w-3 rounded-full bg-emerald-500/80" />
                 </div>
 
                 {/* Onglets sélecteurs */}
@@ -480,13 +428,13 @@ export default function LandingPage({
                         key={tab.id}
                         type="button"
                         onClick={() => setActiveShowcaseIndex(idx)}
-                        className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors ${
+                        className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-all ${
                           active
-                            ? "bg-indigo-600 text-white"
+                            ? "bg-white/15 text-white border border-white/25 shadow-md"
                             : "text-slate-400 hover:text-white hover:bg-white/5"
                         }`}
                       >
-                        <Icon className={`h-3.5 w-3.5 ${active ? "text-white" : "text-slate-400"}`} />
+                        <Icon className={`h-3.5 w-3.5 ${active ? "text-indigo-400" : "text-slate-400"}`} />
                         <span>{tab.label}</span>
                       </button>
                     );
@@ -494,8 +442,8 @@ export default function LandingPage({
                 </div>
 
                 <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-400">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                  <span>Production réelle</span>
+                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <span>Production Réelle</span>
                 </div>
               </div>
 
@@ -504,7 +452,7 @@ export default function LandingPage({
                 <div>
                   <h3 className="text-sm font-bold text-white flex items-center gap-2">
                     <span>{currentTab.headline}</span>
-                    <span className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+                    <span className="rounded-full bg-indigo-500/20 px-2 py-0.5 text-[10px] font-bold text-indigo-300 border border-indigo-500/30">
                       {currentTab.badge}
                     </span>
                   </h3>
@@ -521,7 +469,7 @@ export default function LandingPage({
               </div>
 
               {/* Capture réelle plein cadre avec fond contrasté */}
-              <div className="relative overflow-hidden rounded-xl border border-white/10 bg-[#020409] flex items-center justify-center">
+              <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#020409] flex items-center justify-center shadow-inner">
                 <img
                   src={currentTab.image}
                   alt={currentTab.label}
@@ -539,15 +487,15 @@ export default function LandingPage({
               Connecté nativement aux piliers de votre écosystème
             </p>
             <div className="flex flex-wrap items-center justify-center gap-6 sm:gap-10">
-              <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-300">
+              <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#0a101f] px-4 py-2 text-xs font-bold text-slate-200 shadow-sm">
                 <ShopifyIcon className="h-4 w-4" />
                 <span>Shopify (Webhooks &lt; 400 ms)</span>
               </span>
-              <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-300">
+              <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#0a101f] px-4 py-2 text-xs font-bold text-slate-200 shadow-sm">
                 <FacebookBrandIcon className="h-4 w-4" />
                 <span>Meta Conversions API (CAPI)</span>
               </span>
-              <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-300">
+              <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#0a101f] px-4 py-2 text-xs font-bold text-slate-200 shadow-sm">
                 <WhatsAppIcon size={18} />
                 <span>WhatsApp Business Direct</span>
               </span>
@@ -559,7 +507,7 @@ export default function LandingPage({
       {/* 5. SECTION BENTO GRID DES FONCTIONNALITÉS (TASKGO EN SOMBRE) */}
       <section id="fonctionnalites" className="relative mx-auto max-w-6xl px-4 py-16 sm:px-6">
         <div className="text-center space-y-3 mb-12">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/40 bg-indigo-500/10 px-3 py-1 text-xs font-bold text-indigo-300">
             <Layers className="h-3.5 w-3.5" /> Fonctionnalités Clés
           </span>
           <h2 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight">
@@ -573,7 +521,7 @@ export default function LandingPage({
 
         <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
           {/* Card 1 : App Closeuse */}
-          <div className="rounded-2xl border border-white/10 bg-[#0a101f] p-6 sm:p-7 md:col-span-6 space-y-4">
+          <div className="rounded-3xl border border-white/10 bg-gradient-to-b from-[#0c1426] to-[#070b14] p-6 sm:p-7 shadow-xl md:col-span-6 space-y-4">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
               <PhoneCall className="h-5 w-5" />
             </div>
@@ -590,7 +538,7 @@ export default function LandingPage({
           </div>
 
           {/* Card 2 : App Livreur */}
-          <div className="rounded-2xl border border-white/10 bg-[#0a101f] p-6 sm:p-7 md:col-span-6 space-y-4">
+          <div className="rounded-3xl border border-white/10 bg-gradient-to-b from-[#0c1426] to-[#070b14] p-6 sm:p-7 shadow-xl md:col-span-6 space-y-4">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
               <Truck className="h-5 w-5" />
             </div>
@@ -607,7 +555,7 @@ export default function LandingPage({
           </div>
 
           {/* Card 3 : Caisse Sécurisée */}
-          <div className="rounded-2xl border border-white/10 bg-[#0a101f] p-6 sm:p-7 md:col-span-5 space-y-4">
+          <div className="rounded-3xl border border-white/10 bg-gradient-to-b from-[#0c1426] to-[#070b14] p-6 sm:p-7 shadow-xl md:col-span-5 space-y-4">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
               <Landmark className="h-5 w-5" />
             </div>
@@ -624,13 +572,13 @@ export default function LandingPage({
           </div>
 
           {/* Card 4 (Grande) : Vigie IA 24/7 */}
-          <div className="rounded-2xl border border-white/10 bg-[#0a101f] p-6 sm:p-7 md:col-span-7 space-y-4">
+          <div className="rounded-3xl border border-indigo-500/30 bg-gradient-to-b from-[#0e172e] to-[#070b14] p-6 sm:p-7 shadow-xl shadow-indigo-500/10 md:col-span-7 space-y-4">
             <div className="flex items-center justify-between">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/5 text-slate-200">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-purple-500/20 text-purple-400 border border-purple-500/30">
                 <Bot className="h-5 w-5" />
               </div>
-              <span className="text-xs font-semibold text-slate-400">
-                Surveillance continue
+              <span className="rounded-full border border-indigo-500/40 bg-indigo-500/15 px-3 py-1 text-xs font-bold text-indigo-300">
+                Surveillance Continue
               </span>
             </div>
             <div>
@@ -640,10 +588,10 @@ export default function LandingPage({
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2 text-xs font-semibold">
-              <div className="rounded-lg border border-white/10 bg-[#050814] p-2.5 text-slate-300">
+              <div className="rounded-xl border border-white/10 bg-[#050814]/80 p-2.5 text-slate-300">
                 Alerte Retard &gt; 4h
               </div>
-              <div className="rounded-lg border border-white/10 bg-[#050814] p-2.5 text-slate-300">
+              <div className="rounded-xl border border-white/10 bg-[#050814]/80 p-2.5 text-slate-300">
                 Rappels Autonomes IA
               </div>
             </div>
@@ -654,7 +602,7 @@ export default function LandingPage({
       {/* 6. SECTION STATISTIQUES SOMBRES ÉPURÉES (STRUCTURE TASKGO) */}
       <section id="pourquoi-nous" className="relative mx-auto max-w-6xl px-4 py-16 sm:px-6">
         <div className="text-center space-y-3 mb-12">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/40 bg-indigo-500/10 px-3 py-1 text-xs font-bold text-indigo-300">
             <Sparkles className="h-3.5 w-3.5" /> Performance Mesurable
           </span>
           <h2 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight">
@@ -667,7 +615,8 @@ export default function LandingPage({
 
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           {/* Card Stat 1 */}
-          <div className="rounded-2xl border border-white/10 bg-[#0a101f] p-6 relative overflow-hidden">
+          <div className="rounded-3xl border border-white/10 bg-gradient-to-b from-[#0c1426] to-[#070b14] p-6 shadow-xl space-y-2 relative overflow-hidden">
+            <div className="absolute top-0 right-0 w-16 h-16 bg-gradient-to-br from-indigo-500/20 to-transparent rounded-bl-3xl" />
             <p className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">+18%</p>
             <p className="text-xs font-bold text-indigo-400">Livraisons Réelles</p>
             <p className="text-[11px] text-slate-400 leading-tight">
@@ -676,7 +625,8 @@ export default function LandingPage({
           </div>
 
           {/* Card Stat 2 */}
-          <div className="rounded-2xl border border-white/10 bg-[#0a101f] p-6 relative overflow-hidden">
+          <div className="rounded-3xl border border-white/10 bg-gradient-to-b from-[#0c1426] to-[#070b14] p-6 shadow-xl space-y-2 relative overflow-hidden">
+            <div className="absolute top-0 right-0 w-16 h-16 bg-gradient-to-br from-purple-500/20 to-transparent rounded-bl-3xl" />
             <p className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">&lt; 15 min</p>
             <p className="text-xs font-bold text-purple-400">Premier Appel</p>
             <p className="text-[11px] text-slate-400 leading-tight">
@@ -685,7 +635,8 @@ export default function LandingPage({
           </div>
 
           {/* Card Stat 3 */}
-          <div className="rounded-2xl border border-white/10 bg-[#0a101f] p-6 relative overflow-hidden">
+          <div className="rounded-3xl border border-white/10 bg-gradient-to-b from-[#0c1426] to-[#070b14] p-6 shadow-xl space-y-2 relative overflow-hidden">
+            <div className="absolute top-0 right-0 w-16 h-16 bg-gradient-to-br from-emerald-500/20 to-transparent rounded-bl-3xl" />
             <p className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">0 FCFA</p>
             <p className="text-xs font-bold text-emerald-400">Écart Toléré</p>
             <p className="text-[11px] text-slate-400 leading-tight">
@@ -694,7 +645,8 @@ export default function LandingPage({
           </div>
 
           {/* Card Stat 4 */}
-          <div className="rounded-2xl border border-white/10 bg-[#0a101f] p-6 relative overflow-hidden">
+          <div className="rounded-3xl border border-white/10 bg-gradient-to-b from-[#0c1426] to-[#070b14] p-6 shadow-xl space-y-2 relative overflow-hidden">
+            <div className="absolute top-0 right-0 w-16 h-16 bg-gradient-to-br from-blue-500/20 to-transparent rounded-bl-3xl" />
             <p className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">100%</p>
             <p className="text-xs font-bold text-blue-400">Signal Meta CAPI</p>
             <p className="text-[11px] text-slate-400 leading-tight">
@@ -707,7 +659,7 @@ export default function LandingPage({
       {/* 7. SECTION DÉMARRAGE EN 3 ÉTAPES (TASKGO EN SOMBRE) */}
       <section className="relative mx-auto max-w-6xl px-4 py-16 sm:px-6">
         <div className="text-center space-y-3 mb-12">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/40 bg-indigo-500/10 px-3 py-1 text-xs font-bold text-indigo-300">
             <Zap className="h-3.5 w-3.5" /> Démarrage Simple
           </span>
           <h2 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight">
@@ -780,12 +732,12 @@ export default function LandingPage({
       {/* 8. GRAND COMPARATIF : SANS VS AVEC ECOM COD */}
       <section id="comparatif-cod" className="relative mx-auto max-w-5xl px-4 py-16 sm:px-6">
         <div className="text-center space-y-3 mb-10">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/40 bg-indigo-500/10 px-3 py-1 text-xs font-bold text-indigo-300">
             <Zap className="h-3.5 w-3.5" /> La Fin du Bricolage
           </span>
           <h2 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight">
             Vendre, c'est facile. <br className="hidden sm:inline" />
-            <span className="text-slate-300">
+            <span className="bg-gradient-to-r from-rose-400 to-indigo-400 bg-clip-text text-transparent">
               Tout le reste vous fait perdre votre trésorerie.
             </span>
           </h2>
@@ -867,9 +819,9 @@ export default function LandingPage({
 
       {/* 9. SECTION SIMULATEUR DE RENTABILITÉ CASH (SOMBRE ÉLÉVÉ) */}
       <section id="simulateur-roi" className="relative mx-auto max-w-6xl px-4 py-16 sm:px-6">
-        <div className="rounded-2xl border border-white/10 bg-[#080d1a] p-6 sm:p-10">
+        <div className="rounded-3xl border border-white/10 bg-[#080d1a] p-6 sm:p-10 shadow-2xl backdrop-blur-xl">
           <div className="mb-8 space-y-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/40 bg-indigo-500/10 px-3 py-1 text-xs font-bold text-indigo-300">
               <SlidersHorizontal className="h-3.5 w-3.5" /> Simulateur Dynamique de Rentabilité COD
             </span>
             <h2 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight">
@@ -937,9 +889,9 @@ export default function LandingPage({
               </div>
             </div>
 
-            <div className="rounded-2xl border border-white/10 bg-[#0a101f] p-6 sm:p-8 text-center space-y-5 lg:col-span-5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Cash net supplémentaire estimé
+            <div className="rounded-3xl border border-indigo-500/30 bg-gradient-to-br from-[#0e1628] to-[#080d1a] p-6 sm:p-8 text-center space-y-5 lg:col-span-5 shadow-xl">
+              <p className="text-xs font-bold uppercase tracking-wider text-indigo-400">
+                Cash Net Supplémentaire Estimé
               </p>
               <p className="text-3xl sm:text-5xl font-black text-white tracking-tight">
                 +{extraMonthlyRevenue.toLocaleString("fr-FR")}{" "}
@@ -951,7 +903,7 @@ export default function LandingPage({
               <button
                 type="button"
                 onClick={openAuth}
-                className="w-full rounded-lg bg-indigo-600 py-3.5 text-xs font-bold text-white transition-colors hover:bg-indigo-500"
+                className="w-full rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 hover:opacity-95 py-3.5 text-xs font-bold text-white shadow-lg shadow-indigo-500/25 transition-all"
               >
                 Activer ce modèle sur mon Espace
               </button>
@@ -963,7 +915,7 @@ export default function LandingPage({
       {/* 10. SECTION RÉSEAU AFRIQUE INTERACTIF */}
       <section id="afrique-reseau" className="relative mx-auto max-w-7xl px-4 py-16 sm:px-6">
         <div className="mb-8 max-w-3xl space-y-2.5">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/40 bg-indigo-500/10 px-3 py-1 text-xs font-bold text-indigo-300">
             <Globe2 className="h-3.5 w-3.5" /> Architecture Pan-Africaine Multi-Devises
           </span>
           <h2 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight">
@@ -974,7 +926,7 @@ export default function LandingPage({
           </p>
         </div>
 
-        <div className="rounded-2xl border border-white/10 bg-[#080d1a] p-3 sm:p-5 overflow-hidden">
+        <div className="rounded-3xl border border-white/10 bg-[#080d1a] p-3 sm:p-5 shadow-xl overflow-hidden">
           <AfricaNetworkMap3D />
         </div>
       </section>
@@ -1032,20 +984,20 @@ export default function LandingPage({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
           onClick={() => {
             if (!busy && !needsWorkspaceName) setAuthModalOpen(false);
           }}
         >
           <div
-            className="relative w-full max-w-md rounded-2xl border border-white/15 bg-[#0b1120] p-6 sm:p-7"
+            className="relative w-full max-w-md rounded-3xl border border-white/15 bg-gradient-to-b from-[#0e1628] via-[#090e1c] to-[#050814] p-6 sm:p-7 shadow-2xl shadow-indigo-500/25"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Bouton Fermer */}
             <button
               type="button"
               onClick={() => setAuthModalOpen(false)}
-              className="absolute right-4 top-4 rounded-lg border border-white/10 p-1.5 text-slate-400 hover:text-white hover:bg-white/10 transition"
+              className="absolute right-4 top-4 rounded-full border border-white/10 bg-white/5 p-1.5 text-slate-400 hover:text-white hover:bg-white/10 transition"
               aria-label="Fermer"
             >
               <X className="h-4 w-4" />
@@ -1077,7 +1029,7 @@ export default function LandingPage({
                   <button
                     type="submit"
                     disabled={busy || !workspaceName.trim()}
-                    className="w-full rounded-lg bg-indigo-600 py-3 text-xs font-bold text-white transition-colors hover:bg-indigo-500 disabled:opacity-50"
+                    className="w-full rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 py-3 text-xs font-bold text-white shadow hover:opacity-95 disabled:opacity-50"
                   >
                     {busy ? "Création..." : "Finaliser mon Espace"}
                   </button>
@@ -1086,7 +1038,7 @@ export default function LandingPage({
               </div>
             ) : linkSent ? (
               <div className="space-y-3 py-2 text-center">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                   <Mail className="h-6 w-6" />
                 </div>
                 <h3 className="text-base font-bold text-white">Lien magique envoyé avec succès</h3>
@@ -1097,7 +1049,7 @@ export default function LandingPage({
                 <button
                   type="button"
                   onClick={() => setAuthModalOpen(false)}
-                  className="mt-2 rounded-lg border border-white/15 px-5 py-2 text-xs font-semibold text-white hover:bg-white/10"
+                  className="mt-2 rounded-full border border-white/15 bg-white/5 px-5 py-2 text-xs font-semibold text-white hover:bg-white/10"
                 >
                   Compris
                 </button>
@@ -1120,7 +1072,7 @@ export default function LandingPage({
                     type="button"
                     onClick={() => signInWithGoogle && signInWithGoogle()}
                     disabled={busy}
-                    className="w-full inline-flex items-center justify-center gap-3 rounded-lg border border-white/15 px-4 py-3 text-xs font-semibold text-white transition-colors hover:bg-white/10 disabled:opacity-50"
+                    className="w-full inline-flex items-center justify-center gap-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 px-4 py-3 text-xs font-semibold text-white shadow-sm transition-all disabled:opacity-50"
                   >
                     <GoogleIcon className="h-4 w-4" />
                     <span>Continuer avec Google</span>
@@ -1130,7 +1082,7 @@ export default function LandingPage({
                     type="button"
                     onClick={() => signInWithMicrosoft && signInWithMicrosoft()}
                     disabled={busy}
-                    className="w-full inline-flex items-center justify-center gap-3 rounded-lg border border-white/15 px-4 py-3 text-xs font-semibold text-white transition-colors hover:bg-white/10 disabled:opacity-50"
+                    className="w-full inline-flex items-center justify-center gap-3 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 px-4 py-3 text-xs font-semibold text-white shadow-sm transition-all disabled:opacity-50"
                   >
                     <MicrosoftIcon className="h-4 w-4" />
                     <span>Continuer avec Microsoft / Outlook</span>
@@ -1143,7 +1095,7 @@ export default function LandingPage({
                   <div className="absolute inset-0 flex items-center">
                     <div className="w-full border-t border-white/10" />
                   </div>
-                  <span className="relative bg-[#0b1120] px-3 text-[10px] uppercase font-bold tracking-wider text-slate-400">
+                  <span className="relative bg-[#090e1c] px-3 text-[10px] uppercase font-bold tracking-wider text-slate-400">
                     Ou par email direct
                   </span>
                 </div>
@@ -1171,7 +1123,7 @@ export default function LandingPage({
                   <button
                     type="submit"
                     disabled={busy || !email.trim() || !botVerified}
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 py-3 text-xs sm:text-sm font-bold text-white transition-colors hover:bg-indigo-500 disabled:opacity-50"
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 hover:opacity-95 py-3 text-xs sm:text-sm font-bold text-white shadow-lg shadow-indigo-500/25 disabled:opacity-50 transition-all"
                   >
                     <span>{busy ? "Envoi du lien..." : "Recevoir mon lien d'accès"}</span>
                     <ArrowRight className="h-4 w-4" />
