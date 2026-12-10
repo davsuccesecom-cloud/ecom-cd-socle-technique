@@ -343,8 +343,8 @@
        WariTrack Premium UI — navy + or, surfaces solides
        ============================================================ */
     :root {
-      --gold: #d4a24c;
-      --gold-2: #f0cf8a;
+      --gold: #6366f1;
+      --gold-2: #a5b4fc;
       --ink: #060a14;
       --ink-2: #0b1220;
       --ink-3: #0e1729;
@@ -362,10 +362,10 @@
     .topbar { display: flex; flex-direction: column; gap: 10px; width: 100%; }
     .top-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
     .brand-mark {
-      background: linear-gradient(145deg, #f0cf8a, #d4a24c 45%, #8a5a1f);
-      color: #0b1220;
-      border-color: #e6c27a;
-      box-shadow: 0 0 0 1px rgba(212,162,76,.25), 0 8px 24px rgba(212,162,76,.18);
+      background: linear-gradient(145deg, #a5b4fc, #6366f1 45%, #312e81);
+      color: #ffffff;
+      border-color: #818cf8;
+      box-shadow: 0 0 0 1px rgba(99,102,241,.25), 0 8px 24px rgba(79,70,229,.22);
     }
     .brand h1 { font-size: 15px; letter-spacing: -.02em; }
     .brand p { color: #8b9bb8; }
@@ -391,8 +391,12 @@
     .btn:hover { background: #16233c; border-color: #3a4d73; }
     .btn.primary { background: #2f5bff; border-color: #2f5bff; color: #fff; }
     .btn.primary:hover { background: #3d67ff; }
-    .btn.gold { background: linear-gradient(135deg, #d4a24c, #b9822f); border-color: #e6c27a; color: #0b1220; }
-    .btn.gold:hover { filter: brightness(1.06); }
+    .btn.ai { background: linear-gradient(135deg, #6366f1, #4f46e5); border-color: #818cf8; color: #ffffff; }
+    .btn.ai:hover { filter: brightness(1.08); }
+    .btn.good { background: #059669; border-color: #10b981; color: #ffffff; }
+    .btn.good:hover { background: #047857; }
+    .btn.danger { background: #dc2626; border-color: #ef4444; color: #ffffff; }
+    .btn.danger:hover { background: #b91c1c; }
     .geo-badge { border-color: rgba(52,211,153,.35); color: #a7f3d0; }
     html[data-theme="light"] .geo-badge { border-color: #a7e3c8; color: #0f7a5a; }
     .btn.blue { background: #1d4ed8; border-color: #2f5bff; color: #fff; }
@@ -413,7 +417,7 @@
     .kpi-card .k-label { font-size: 8px; text-transform: uppercase; letter-spacing: .09em; color: #7c8aa3; }
     .kpi-card .k-value { margin-top: 4px; font-size: 22px; font-weight: 800; letter-spacing: -.02em; color: #f3f6ff; font-variant-numeric: tabular-nums; }
     .kpi-card .k-hint { margin-top: 2px; font-size: 8.5px; color: #6f7f99; }
-    .kpi-card.gold { border-color: rgba(212,162,76,.35); background: linear-gradient(180deg, rgba(212,162,76,.08), var(--ink-2)); }
+    .kpi-card.live { border-color: rgba(99,102,241,.35); background: linear-gradient(180deg, rgba(99,102,241,.09), var(--ink-2)); }
     .kpi-card.ok .k-value { color: #7ef0c4; }
     .kpi-card.bad .k-value { color: #ff9aac; }
 
@@ -472,6 +476,39 @@
     .ai-foot { padding: 0 14px 14px; background: var(--ink-2); }
     .ai-foot .btn { width: 100%; min-height: 34px; }
 
+    /* Carte agrandie */
+    .map-modal { position: fixed; inset: 0; z-index: 150; display: none; background: rgba(2,5,12,.74); padding: 16px; }
+    .map-modal.open { display: flex; }
+    .map-modal-inner {
+      margin: auto; width: min(1420px, 96vw); height: min(880px, 92vh);
+      background: var(--ink-2); border: 1px solid var(--line); border-radius: 16px;
+      display: flex; flex-direction: column; overflow: hidden;
+      box-shadow: 0 30px 100px rgba(0,0,0,.55);
+    }
+    .map-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+    .map-modal-head h2 { margin: 3px 0 0; font-size: 15px; color: #eef3ff; }
+    .map-modal-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .map-modal-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 310px; min-height: 0; }
+    #map-modal-map { height: 100%; min-height: 420px; background: #070c17; }
+    .map-modal-side { border-left: 1px solid var(--line); padding: 13px; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; }
+    .map-modal-side .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .map-modal-side .zone-diagnostic { margin: 0; }
+    .map-modal-side .btn { width: 100%; }
+    .map-modal-side .hs-row { display: flex; justify-content: space-between; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; font-size: 10px; color: #fecdd3; background: rgba(251,113,133,.06); }
+    .map-modal-side .hs-row b { color: #fff; }
+    html[data-theme="light"] .map-modal { background: rgba(15,23,42,.38); }
+    html[data-theme="light"] .map-modal-inner { background: #ffffff; border-color: #dce3ee; }
+    html[data-theme="light"] .map-modal-head { border-color: #e6ebf4; }
+    html[data-theme="light"] .map-modal-head h2 { color: #0f172a; }
+    html[data-theme="light"] #map-modal-map { background: #e9edf4; }
+    html[data-theme="light"] .map-modal-side { border-color: #e6ebf4; }
+    html[data-theme="light"] .map-modal-side .hs-row { background: #fff1f3; border-color: #f4c2cb; color: #9f1d35; }
+    html[data-theme="light"] .map-modal-side .hs-row b { color: #7f1d1d; }
+    @media (max-width: 900px) {
+      .map-modal-body { grid-template-columns: 1fr; }
+      .map-modal-side { display: none; }
+    }
+
     /* Mode agrandi */
     body.expanded .kpi-strip,
     body.expanded .diagnostic-bar,
@@ -529,7 +566,7 @@
     html[data-theme="light"] .ai-msg.ai { color: #0f172a; }
     html[data-theme="light"] .kpi-card.ok .k-value { color: #0f9f7a; }
     html[data-theme="light"] .kpi-card.bad .k-value { color: #dc2626; }
-    html[data-theme="light"] .kpi-card.gold { background: linear-gradient(180deg, #fff8e8, #ffffff); border-color: #ecd39a; }
+    html[data-theme="light"] .kpi-card.live { background: linear-gradient(180deg, #eef2ff, #ffffff); border-color: #c7d2fe; }
     html[data-theme="light"] .zone-head { border-color: #e6ebf4; }
     html[data-theme="light"] .zone-map { background: #e9edf4; border-color: #dce3ee; }
     html[data-theme="light"] .zone-card { box-shadow: 0 18px 44px rgba(15,23,42,.08); }
@@ -539,7 +576,9 @@
     html[data-theme="light"] .btn,
     html[data-theme="light"] .icon-btn { background: #ffffff; border-color: #dce3ee; color: #334155; }
     html[data-theme="light"] .chip.active,
-    html[data-theme="light"] .mode-btn.active { background: #e8edff; border-color: #b9c8ff; color: #1d4ed8; }
+    html[data-theme="light"] .mode-btn.active { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+    html[data-theme="light"] .mode-btn.active b { background: rgba(255,255,255,.2); color: #fff; }
+    html[data-theme="light"] .ai-select { background: #f8fafc; border-color: #dce3ee; color: #0f172a; }
     html[data-theme="light"] .mode-btn { color: #5b6b85; }
     html[data-theme="light"] .mode-btn b { background: #eef2fa; }
     html[data-theme="light"] .btn:hover,
@@ -547,7 +586,9 @@
     html[data-theme="light"] .btn.primary,
     html[data-theme="light"] .btn.blue,
     html[data-theme="light"] .btn.diag-btn { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
-    html[data-theme="light"] .btn.gold { background: linear-gradient(135deg, #d4a24c, #b9822f); border-color: #c8953a; color: #1a1206; }
+    html[data-theme="light"] .btn.ai { background: linear-gradient(135deg, #6366f1, #4f46e5); border-color: #818cf8; color: #fff; }
+    html[data-theme="light"] .btn.good { background: #059669; border-color: #10b981; color: #fff; }
+    html[data-theme="light"] .btn.danger { background: #dc2626; border-color: #ef4444; color: #fff; }
     html[data-theme="light"] .zone-diagnostic { background: #fff8e6; border-color: #f0d9a8; color: #6b4e16; }
     html[data-theme="light"] .zone-card.cut .zone-diagnostic,
     html[data-theme="light"] body.mode-analyse .zone-diagnostic { background: #fff1f3; border-color: #f4c2cb; color: #8a1c2d; }
@@ -601,7 +642,7 @@
           <div class="top-actions">
             <button class="icon-btn" id="theme-toggle" type="button" title="Changer de thème">Clair</button>
             <button class="btn" id="expand-toggle" type="button">Agrandir</button>
-            <button class="btn gold" id="ai-open" type="button">Enquête IA</button>
+            <button class="btn ai" id="ai-open" type="button">Enquête IA</button>
           </div>
         </div>
 
@@ -624,7 +665,7 @@
 
     <main>
       <section class="kpi-strip">
-        <div class="kpi-card gold"><div class="k-label">Statut</div><div class="k-value">LIVE</div><div class="k-hint">Temps réel</div></div>
+        <div class="kpi-card live"><div class="k-label">Statut</div><div class="k-value">LIVE</div><div class="k-hint">Temps réel</div></div>
         <div class="kpi-card"><div class="k-label">Zones</div><div class="k-value" id="kpi-zones">—</div><div class="k-hint">Territoires suivis</div></div>
         <div class="kpi-card"><div class="k-label">Flux</div><div class="k-value" id="kpi-flow">—</div><div class="k-hint">Colis suivis</div></div>
         <div class="kpi-card bad"><div class="k-label">Rejets</div><div class="k-value" id="kpi-failed">—</div><div class="k-hint">Non-livraisons</div></div>
@@ -695,9 +736,30 @@
       <button class="btn primary" id="ai-send" type="button">Envoyer</button>
     </div>
     <div class="ai-foot">
-      <button class="btn gold" id="ai-inject" type="button">Injecter le plan dans la zone</button>
+      <button class="btn ai" id="ai-inject" type="button">Injecter le plan dans la zone</button>
     </div>
   </aside>
+
+  <div class="map-modal" id="map-modal" aria-hidden="true">
+    <div class="map-modal-inner">
+      <div class="map-modal-head">
+        <div>
+          <span class="ai-eyebrow">Carte agrandie</span>
+          <h2 id="map-modal-title">Zone</h2>
+        </div>
+        <div class="map-modal-tools">
+          <button class="chip" data-basemap="dark" type="button">Sombre</button>
+          <button class="chip" data-basemap="light" type="button">Clair</button>
+          <button class="chip" data-basemap="satellite" type="button">Satellite</button>
+          <button class="btn" id="map-modal-close" type="button">Fermer</button>
+        </div>
+      </div>
+      <div class="map-modal-body">
+        <div id="map-modal-map"></div>
+        <aside class="map-modal-side" id="map-modal-side"></aside>
+      </div>
+    </div>
+  </div>
 
   <div class="loading" id="loading">
     <div class="spinner"></div>
@@ -734,6 +796,16 @@
       function currentTileUrl() {
         return state.theme === "light" ? LIGHT_TILES : DARK_TILES;
       }
+      const BASEMAPS = {
+        dark: DARK_TILES,
+        light: LIGHT_TILES,
+        satellite:
+          "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      };
+      let modalMap = null;
+      let modalTileLayer = null;
+      let modalZone = null;
+      let modalBasemap = "dark";
 
       let zones = [
         {
@@ -1001,13 +1073,18 @@
         return { minX, minY, maxX, maxY };
       }
 
-      function generateSeeds(ringPlane, target, seed) {
+      function generateSeeds(ringPlane, target, seed, clusterPoints) {
         const rand = mulberry32(seed);
         const { minX, minY, maxX, maxY } = bboxOf(ringPlane);
         const gridN = Math.max(3, Math.ceil(Math.sqrt(target * 1.6)));
         const dx = (maxX - minX) / gridN;
         const dy = (maxY - minY) / gridN;
         const seeds = [];
+
+        (clusterPoints || []).forEach((p) => {
+          if (pointInRing(p, ringPlane)) seeds.push(p);
+        });
+
         for (let r = 0; r < gridN; r++) {
           for (let c = 0; c < gridN; c++) {
             const x = minX + (c + 0.5 + (rand() - 0.5) * 0.7) * dx;
@@ -1045,7 +1122,10 @@
         const fromPlane = ([x, y]) => [y, x / cos]; // [lat, lng] Leaflet
         const ringPlane = ring.map(toPlane);
         const target = Math.min(42, Math.max(18, Math.round(zone.flow / 6) + (zone.cellBoost || 0)));
-        const seeds = generateSeeds(ringPlane, target, zone.seed);
+        const clusterPlane = (Array.isArray(zone.clusters) ? zone.clusters : [])
+          .map((c) => toPlane([c.lng, c.lat]))
+          .filter((p) => pointInRing(p, ringPlane));
+        const seeds = generateSeeds(ringPlane, target, zone.seed, clusterPlane);
         if (seeds.length < 3) return { cells: [], treatment: [] };
 
         const delaunay = d3.Delaunay.from(seeds);
@@ -1133,6 +1213,16 @@
       }
 
       function buildTreatment(zone, cells, toPlane, fromPlane) {
+        if (Array.isArray(zone.treatment) && zone.treatment.length) {
+          return zone.treatment
+            .filter((p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)))
+            .map((p) => ({
+              lat: Number(p.lat),
+              lng: Number(p.lng),
+              status: p.status || "inprogress",
+              orderId: p.orderId || "",
+            }));
+        }
         if (!cells.length) return [];
         const rand = mulberry32(zone.seed + 77);
         const points = [];
@@ -1236,6 +1326,7 @@
               <button class="btn good" data-action="extend">Affiner la maille</button>
               <button class="btn ${isCut ? "good" : "danger"}" data-action="toggle">${isCut ? "Réactiver le flux" : "Couper le flux"}</button>
               <button class="btn" data-action="analyse">Analyser cette zone</button>
+              <button class="btn" data-action="expand-map">Agrandir la carte</button>
             </div>
           </article>
         `;
@@ -1309,13 +1400,17 @@
 
         // Flux et annulations : masqués en analyse ou si le flux de la zone est coupé.
         if (state.mode !== "analyse" && zone.status !== "cut") {
-          const active = cells
-            .filter((c) => !c.hot)
-            .sort((a, b) => b.orders - a.orders)
-            .slice(0, 10);
-          active.forEach((cell, i) => {
+          const targets =
+            Array.isArray(zone.clusters) && zone.clusters.length
+              ? zone.clusters.slice(0, 10).map((c) => ({ center: [c.lat, c.lng], orders: c.orders }))
+              : cells
+                  .filter((c) => !c.hot)
+                  .sort((a, b) => b.orders - a.orders)
+                  .slice(0, 10)
+                  .map((c) => ({ center: c.center, orders: c.orders }));
+          targets.forEach((target, i) => {
             const type = i % 4 === 3 ? "reroute" : "delivery";
-            L.polyline([[zone.lat, zone.lng], cell.center], {
+            L.polyline([[zone.lat, zone.lng], target.center], {
               color: type === "reroute" ? "#fbbf24" : "#34d399",
               weight: type === "reroute" ? 1.2 : 1,
               opacity: state.mode === "traitement" ? 0.28 : 0.55,
@@ -1564,6 +1659,10 @@
         if (btn.dataset.action === "investigate") {
           openAI(zone.id);
         }
+
+        if (btn.dataset.action === "expand-map") {
+          openMapModal(zone.id);
+        }
       });
 
       document.querySelectorAll("[data-filter]").forEach((btn) => {
@@ -1713,6 +1812,212 @@
       $("ai-input").addEventListener("keydown", (event) => {
         if (event.key === "Enter") sendAI();
       });
+      // ---------- Carte agrandie ----------
+      function closeMapModal() {
+        $("map-modal").classList.remove("open");
+        $("map-modal").setAttribute("aria-hidden", "true");
+        if (modalMap) {
+          modalMap.remove();
+          modalMap = null;
+        }
+        modalTileLayer = null;
+        modalZone = null;
+      }
+
+      function paintModalLayers(zone) {
+        if (!modalMap) return;
+
+        L.polygon(zone.ring.map(([lng, lat]) => [lat, lng]), {
+          color: "rgba(109,124,255,.85)",
+          weight: 1.6,
+          fill: false,
+          dashArray: "6 6",
+          interactive: false,
+        }).addTo(modalMap);
+
+        const built = buildCells(zone);
+        const cells = built.cells;
+
+        cells.forEach((cell) => {
+          const style = cellStyle(zone, cell);
+          const polygon = L.polygon(cell.ring, {
+            ...style,
+            weight: Math.max(1, style.weight * 1.2),
+          }).addTo(modalMap);
+          polygon.bindTooltip(
+            cell.hot
+              ? `<b>${cell.hotspot.label}</b><br>${cell.hotspot.failures} rejets / ${cell.hotspot.total} colis`
+              : `${cell.orders} colis · ${cell.rejected} rejet(s) · ${cell.delivered} livrée(s)`,
+            { sticky: true, className: "zone-tip", direction: "top" }
+          );
+          if (cell.hot) polygon.bringToFront();
+        });
+
+        const hubIcon = L.divIcon({
+          className: "",
+          iconSize: [0, 0],
+          html: '<div class="hub-marker"><span class="ring"></span><span class="dot"></span></div>',
+        });
+        L.marker([zone.lat, zone.lng], { icon: hubIcon, zIndexOffset: 900, interactive: false }).addTo(modalMap);
+
+        if (state.mode !== "analyse" && zone.status !== "cut") {
+          const targets =
+            Array.isArray(zone.clusters) && zone.clusters.length
+              ? zone.clusters.slice(0, 12).map((c) => ({ center: [c.lat, c.lng] }))
+              : cells
+                  .filter((c) => !c.hot)
+                  .sort((a, b) => b.orders - a.orders)
+                  .slice(0, 12)
+                  .map((c) => ({ center: c.center }));
+          targets.forEach((target, i) => {
+            const type = i % 4 === 3 ? "reroute" : "delivery";
+            L.polyline([[zone.lat, zone.lng], target.center], {
+              color: type === "reroute" ? "#fbbf24" : "#34d399",
+              weight: type === "reroute" ? 1.4 : 1.1,
+              opacity: 0.55,
+              dashArray: "5 7",
+              className: "flow-line " + type,
+              interactive: false,
+            }).addTo(modalMap);
+          });
+          zone.hotspots.forEach((h) => {
+            L.polyline([[h.lat, h.lng], [zone.lat, zone.lng]], {
+              color: "#fb7185",
+              weight: 1.6,
+              opacity: 0.85,
+              dashArray: "4 5",
+              className: "flow-line cancel",
+              interactive: false,
+            }).addTo(modalMap);
+          });
+        }
+
+        const pointsToShow =
+          state.mode === "traitement"
+            ? built.treatment
+            : state.mode === "analyse"
+              ? built.treatment.filter((p) => p.status === "cancelled" || p.status === "rejected")
+              : [];
+        pointsToShow.forEach((p) => {
+          const marker = L.circleMarker([p.lat, p.lng], {
+            radius: p.status === "cancelled" ? 5 : 4,
+            className: "treatment-point " + p.status,
+            weight: 1.2,
+            fillOpacity: 1,
+          }).addTo(modalMap);
+          marker.bindTooltip(
+            `<b>#${p.orderId}</b> · ${
+              p.status === "delivered"
+                ? "Livrée"
+                : p.status === "cancelled"
+                  ? "Annulée"
+                  : p.status === "rejected"
+                    ? "Rejetée"
+                    : "En cours"
+            }`,
+            { direction: "top", className: "zone-tip" }
+          );
+        });
+
+        zone.hotspots.forEach((h) => {
+          const labelLeft = h.lng > zone.lng + 0.1;
+          const icon = L.divIcon({
+            className: "",
+            iconSize: [0, 0],
+            html:
+              '<div class="hotspot ' +
+              (labelLeft ? "label-left" : "") +
+              '"><span class="pulse"></span><span class="dot"></span>' +
+              '<span class="label">' +
+              h.label +
+              " · " +
+              h.failures +
+              " rejets</span></div>",
+          });
+          L.marker([h.lat, h.lng], { icon, zIndexOffset: 1000, interactive: false }).addTo(modalMap);
+        });
+      }
+
+      function openMapModal(zoneId) {
+        const zone = zones.find((z) => z.id === zoneId);
+        if (!zone || !zone.ring) return;
+        modalZone = zone;
+        $("map-modal-title").textContent = `${zone.country} · ${zone.name}`;
+        const maxRate = rate(zone);
+        $("map-modal-side").innerHTML = `
+          <div class="stat-grid">
+            <div class="stat"><span>Flux</span><b>${zone.flow}</b></div>
+            <div class="stat ok"><span>Livrées</span><b>${zone.delivered}</b></div>
+            <div class="stat bad"><span>Rejets</span><b>${zone.failed}</b></div>
+            <div class="stat warn"><span>Annulées</span><b>${zone.cancelled}</b></div>
+            <div class="stat ${maxRate >= 78 ? "ok" : "warn"}"><span>Taux</span><b>${maxRate}%</b></div>
+            <div class="stat"><span>Cash</span><b>${Math.round(zone.cash / 1000)}k</b></div>
+          </div>
+          ${renderBars(zone)}
+          <div class="zone-diagnostic">
+            <span class="diag-mark">!</span>
+            <div class="diag-content">
+              <div><b>Cause probable :</b> ${zone.cause}</div>
+              <div style="margin-top:3px"><b>Action :</b> ${zone.action}</div>
+            </div>
+          </div>
+          ${zone.hotspots
+            .map(
+              (h) =>
+                `<div class="hs-row"><span>${h.label}</span><b>${h.failures}/${h.total}</b></div>`
+            )
+            .join("")}
+          <button class="btn blue" id="map-modal-ai" type="button">Enquêter en profondeur</button>
+        `;
+        $("map-modal").classList.add("open");
+        $("map-modal").setAttribute("aria-hidden", "false");
+        $("map-modal-ai").onclick = () => {
+          const id = zone.id;
+          closeMapModal();
+          openAI(id);
+        };
+
+        modalBasemap = state.theme === "light" ? "light" : "dark";
+        document.querySelectorAll("[data-basemap]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.basemap === modalBasemap);
+        });
+
+        if (modalMap) {
+          modalMap.remove();
+          modalMap = null;
+        }
+        modalMap = L.map("map-modal-map", {
+          zoomControl: true,
+          attributionControl: false,
+          scrollWheelZoom: true,
+          doubleClickZoom: true,
+          minZoom: 5,
+          maxZoom: 18,
+        });
+        modalMap.fitBounds(zone.ring.map(([lng, lat]) => [lat, lng]), { padding: [24, 24] });
+        modalTileLayer = L.tileLayer(BASEMAPS[modalBasemap] || DARK_TILES, { maxZoom: 19 }).addTo(modalMap);
+        modalTileLayer.bringToBack();
+        paintModalLayers(zone);
+        setTimeout(() => modalMap && modalMap.invalidateSize(), 160);
+      }
+
+      $("map-modal-close").addEventListener("click", closeMapModal);
+      document.querySelectorAll("[data-basemap]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          modalBasemap = btn.dataset.basemap;
+          document.querySelectorAll("[data-basemap]").forEach((b) => {
+            b.classList.toggle("active", b === btn);
+          });
+          if (!modalMap) return;
+          if (modalTileLayer) modalMap.removeLayer(modalTileLayer);
+          modalTileLayer = L.tileLayer(BASEMAPS[modalBasemap] || DARK_TILES, { maxZoom: 19 }).addTo(modalMap);
+          modalTileLayer.bringToBack();
+        });
+      });
+      window.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") closeMapModal();
+      });
+
       $("ai-inject").addEventListener("click", injectPlan);
 
       window.addEventListener("message", (event) => {

@@ -20,6 +20,21 @@ interface Hotspot {
   total: number;
 }
 
+interface TreatmentPoint {
+  lat: number;
+  lng: number;
+  status: "delivered" | "inprogress" | "rejected" | "cancelled";
+  orderId: string;
+}
+
+interface ZoneCluster {
+  lat: number;
+  lng: number;
+  label: string;
+  orders: number;
+  failed: number;
+}
+
 interface ZoneData {
   id: string;
   name: string;
@@ -41,6 +56,8 @@ interface ZoneData {
   hotspots: Hotspot[];
   cause: string;
   action: string;
+  treatment?: TreatmentPoint[];
+  clusters?: ZoneCluster[];
 }
 
 const functions = getFunctions(getApp());
@@ -111,6 +128,7 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
         orders: [],
         cities: new Map<string, any>(),
         reasons: new Map<string, number>(),
+        treatment: [] as TreatmentPoint[],
         latSum: 0,
         lngSum: 0,
         coordCount: 0,
@@ -143,6 +161,21 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
       g.latSum += coords[0];
       g.lngSum += coords[1];
       g.coordCount += 1;
+      const status: TreatmentPoint["status"] = isDelivered(order)
+        ? "delivered"
+        : (o.statutCloseuse === "rejete" || o.statutLivreur === "injoignable")
+          ? "cancelled"
+          : o.deliveryFailureReason
+            ? "rejected"
+            : "inprogress";
+      if (g.treatment.length < 60) {
+        g.treatment.push({
+          lat: coords[0],
+          lng: coords[1],
+          status,
+          orderId: String(order.id || "").slice(-6).toUpperCase(),
+        });
+      }
     }
   });
 
@@ -236,6 +269,17 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
       hotspots,
       cause,
       action,
+      treatment: g.treatment,
+      clusters: cities
+        .filter((c: any) => c.coordCount > 0)
+        .slice(0, 8)
+        .map((c: any) => ({
+          lat: c.latSum / c.coordCount,
+          lng: c.lngSum / c.coordCount,
+          label: c.city,
+          orders: c.count,
+          failed: c.failed,
+        })),
     });
   });
 
