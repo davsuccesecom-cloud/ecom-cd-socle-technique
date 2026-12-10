@@ -189,7 +189,12 @@ export default function PerformanceEmployes({ team, closeuses, livreurs, orders 
     });
   }, [stats, role]);
 
-  const top3 = sortedStats.slice(0, 3);
+  // Un opérateur sans aucun résultat positif sur la période n'a pas sa place
+  // sur le podium : afficher "2ème Place — 0 livré" (ou "1er" avec 0 %
+  // uniquement des rejets) donne une fausse impression de classement.
+  const podium = sortedStats
+    .filter((s) => (role === "closeuse" ? s.confirmees > 0 : s.livraisonsReussies > 0))
+    .slice(0, 3);
 
   // Pré-sélectionner automatiquement le premier employé disponible pour éviter la zone vide
   useEffect(() => {
@@ -257,7 +262,7 @@ export default function PerformanceEmployes({ team, closeuses, livreurs, orders 
       </div>
 
       {/* PODIUM DES CHAMPIONS (TOP 3) */}
-      {top3.length > 0 && (
+      {podium.length > 0 && (
         <div>
           <div className="mb-2 flex items-center justify-between">
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
@@ -266,15 +271,15 @@ export default function PerformanceEmployes({ team, closeuses, livreurs, orders 
             </h3>
             <span className="text-xs text-slate-600 dark:text-slate-400">Classement temps réel au mérite</span>
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {top3.map((champ, idx) => {
+          <div className={`grid grid-cols-1 gap-3 ${podium.length === 1 ? "sm:grid-cols-1" : podium.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
+            {podium.map((champ, idx) => {
               const medals = [
                 { label: "1er Champion", icon: "🥇", border: "border-amber-400/50 bg-amber-500/5", badge: "bg-amber-400/20 text-amber-800 dark:text-amber-300" },
                 { label: "2ème Place", icon: "🥈", border: "border-slate-300/40 bg-slate-300/5", badge: "bg-slate-300/30 text-slate-800 dark:text-slate-200" },
                 { label: "3ème Place", icon: "🥉", border: "border-amber-700/40 bg-amber-700/5", badge: "bg-amber-700/20 text-amber-900 dark:text-amber-200" },
               ];
               const m = medals[idx] || medals[2];
-              const cheerMsg = `Bonjour ${champ.user.name || "Champion"}, félicitations pour tes résultats sur WariTrack (${RANGE_LABELS[range]}) ! Tu es actuellement #${idx + 1} avec ${champ.tauxReussite !== null ? `${champ.tauxReussite}% de taux` : `${champ.livraisonsReussies} livraisons`}. Continue comme ça ! 🚀`;
+              const cheerMsg = `Bonjour ${champ.user.name || "Champion"}, félicitations pour tes résultats sur WariTrack (${RANGE_LABELS[range]}) ! Tu es actuellement #${idx + 1} avec ${champ.tauxReussite !== null ? `${champ.tauxReussite}% de taux` : `${champ.livraisonsReussies} livraisons`}. Continue comme ça !`;
               const waUrl = champ.user.phone ? buildWhatsAppLink(champ.user.phone, cheerMsg) : null;
 
               return (

@@ -418,11 +418,22 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
   }, [orders]);
 
   const displayTotals = useMemo(() => {
+    // Les commandes sont conservées durablement : le registre live est la
+    // source de vérité pour les compteurs. Les dailyStats ne servent que de
+    // repli quand aucune commande n'est chargée (période ancienne) et pour
+    // le CA, car ils peuvent contenir des montants agrégés avant migration.
+    // Prendre le maximum sur les compteurs faisait apparaître des totaux
+    // fantômes (ex. 79 livraisons pour 71 commandes réellement livrées).
+    const hasLiveOrders = orders.length > 0;
     return {
       ca: Math.max(periodTotals.ca || 0, stats.caOrders || 0),
-      livraisons: Math.max(periodTotals.livraisons || 0, stats.livraisonsReussies || 0),
-      injoignables: Math.max(periodTotals.injoignables || 0, stats.injoignablesOrders || 0),
-      rejetees: Math.max(periodTotals.rejetees || 0, stats.rejeteesOrders || 0),
+      livraisons: hasLiveOrders
+        ? stats.livraisonsReussies
+        : periodTotals.livraisons || 0,
+      injoignables: hasLiveOrders
+        ? stats.injoignablesOrders
+        : periodTotals.injoignables || 0,
+      rejetees: hasLiveOrders ? stats.rejeteesOrders : periodTotals.rejetees || 0,
       commandes: Math.max(periodTotals.commandes || 0, orders.length),
     };
   }, [periodTotals, stats, orders.length]);

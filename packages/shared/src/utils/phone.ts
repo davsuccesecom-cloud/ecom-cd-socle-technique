@@ -251,9 +251,17 @@ export function cleanCustomerNote(text?: string | null): string {
 
 /**
  * Nettoie les repères d'adresse pour ne garder que des vrais repères humains
- * (élimine "Position GPS automatique", coordonnées et tags techniques)
+ * (élimine "Position GPS automatique", coordonnées et tags techniques).
+ *
+ * `city` et `clientNote` sont optionnels : quand ils sont fournis, la ville
+ * répétée et la note client déjà affichée ailleurs sont retirées du repère
+ * pour éviter les doublons du type
+ * "Abomey-Calavi — Abomey-Calavi — appeler vite svp".
  */
-export function cleanAddressLandmark(text?: string | null): string {
+export function cleanAddressLandmark(
+  text?: string | null,
+  opts?: { city?: string | null; clientNote?: string | null }
+): string {
   if (!text) return "";
   let clean = stripGpsInfo(text);
   clean = cleanCustomerNote(clean);
@@ -266,6 +274,40 @@ export function cleanAddressLandmark(text?: string | null): string {
     .replace(/\s*[\-–—·•]\s*$/, "")
     .replace(/^\s*[\-–—·•]\s*/, "")
     .trim();
+
+  const city = (opts?.city || "").trim();
+  if (city) {
+    const cityLower = city.toLowerCase();
+    // Ville répétée en tête : "Cotonou — Carrefour X" -> "Carrefour X"
+    let guard = 0;
+    while (guard < 3 && clean.toLowerCase().startsWith(cityLower)) {
+      const rest = clean.slice(city.length).replace(/^\s*[—–\-,:·•]\s*/, "").trim();
+      if (!rest) {
+        clean = "";
+        break;
+      }
+      clean = rest;
+      guard += 1;
+    }
+    // Ville répétée en queue : "Carrefour X — Cotonou" -> "Carrefour X"
+    while (guard < 6 && clean.toLowerCase().endsWith(cityLower)) {
+      const rest = clean.slice(0, clean.length - city.length).replace(/[\s—–\-,:·•]+$/, "").trim();
+      if (!rest) {
+        clean = "";
+        break;
+      }
+      clean = rest;
+      guard += 1;
+    }
+  }
+
+  const clientNote = (opts?.clientNote || "").trim();
+  if (clientNote && clean.toLowerCase().endsWith(clientNote.toLowerCase())) {
+    clean = clean
+      .slice(0, clean.length - clientNote.length)
+      .replace(/[\s—–\-,:·•]+$/, "")
+      .trim();
+  }
 
   if (/^[\-–—·•()\s]*$/.test(clean)) {
     return "";

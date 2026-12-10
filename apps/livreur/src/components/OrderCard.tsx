@@ -112,8 +112,11 @@ export default function OrderCard({ order, team, livreurName, onCall, onEndCall,
   const directGpsCoords = (order as any).gpsCoordinates || (order.shopifyData as any)?.gpsCoordinates;
 
   const displayLocation = stripGpsInfo(cleanLivreurLocation(order.city, order.shopifyData?.locationHint));
-  const noteClean = cleanAddressLandmark(order.addressNote);
   const clientNoteClean = cleanCustomerNote(order.notes);
+  const noteClean = cleanAddressLandmark(order.addressNote, {
+    city: displayLocation,
+    clientNote: clientNoteClean,
+  });
   const distinctAddressNote =
     noteClean &&
     noteClean.toLowerCase() !== displayLocation.toLowerCase() &&

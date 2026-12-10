@@ -1826,8 +1826,8 @@ export default function AiAssistant({
 
           {/* Conversation Scroll Area */}
           <div className="relative min-h-0 flex-1">
-            <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto overscroll-contain">
-              <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 py-6 sm:px-6">
+            <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-x-hidden overflow-y-auto overscroll-contain">
+              <div className="mx-auto flex min-h-full w-full max-w-3xl min-w-0 flex-col px-4 py-6 sm:px-6">
                 {!historyLoaded ? (
                   <div className="my-auto py-10 text-center text-xs text-slate-500">
                     Chargement du dossier d'analyse…

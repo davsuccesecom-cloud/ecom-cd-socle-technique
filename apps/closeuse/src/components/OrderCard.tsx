@@ -180,10 +180,13 @@ export default function OrderCard({
   const displayProduct = formatOrderProductDisplay(order.product, order.quantity);
 
   const cityClean = stripGpsInfo(order.city);
-  const noteClean = cleanAddressLandmark(order.addressNote);
+  const clientNoteClean = cleanCustomerNote(order.notes);
+  const noteClean = cleanAddressLandmark(order.addressNote, {
+    city: cityClean,
+    clientNote: clientNoteClean,
+  });
   const distinctAddressNote =
     noteClean && noteClean.toLowerCase() !== cityClean.toLowerCase() ? noteClean : "";
-  const clientNoteClean = cleanCustomerNote(order.notes);
 
   const actions = ACTIONS_BY_STATUS[order.statutCloseuse] ?? [];
   const [localCallActive, setLocalCallActive] = useState(false);

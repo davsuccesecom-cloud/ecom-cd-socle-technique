@@ -918,12 +918,12 @@ export default function AzifyFluxManager({
         {/* Header supérieur du connecteur */}
         <div className="border-b border-surface-border p-5 md:p-6">
           <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-start gap-4">
+            <div className="flex min-w-0 flex-1 items-start gap-4">
               {/* Badge Azify Studio Icon */}
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-surface-border bg-white p-2 shadow-xs">
                 <AzifyLogo className="h-7 w-7" />
               </div>
-              <div className="space-y-1">
+              <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <h2 className="text-base font-bold text-slate-100">
                     Connecteur Azify PWA Studio

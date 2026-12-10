@@ -120,24 +120,28 @@ export default function Remuneration({ team, closeuses, livreurs, orders, onOpen
     });
   }, [role, closeuses, livreurs, delivered, remunCloseuse, remunLivreur, settlementEntries]);
 
-  const remunerationTotale = useMemo(() => {
-    const closeuseTotal = closeuses.reduce((sum, u) => {
+  // Commissions calculees par role : la carte "Commissions Générées" doit
+  // rester coherente avec le tableau de l'onglet actif (ex. 88 500 closeuses
+  // + 67 000 livreurs = 155 500 au total).
+  const commissionsParRole = useMemo(() => {
+    const closeuse = closeuses.reduce((sum, u) => {
       const mine = delivered.filter((o) => o.closeuseId === u.id);
       return sum + mine.length * remunCloseuse;
     }, 0);
-    const livreurTotal = livreurs.reduce((sum, u) => {
+    const livreur = livreurs.reduce((sum, u) => {
       const mine = delivered.filter((o) => o.livreurId === u.id);
       return sum + mine.length * remunLivreur;
     }, 0);
-    return closeuseTotal + livreurTotal;
+    return { closeuse, livreur, total: closeuse + livreur };
   }, [closeuses, livreurs, delivered, remunCloseuse, remunLivreur]);
 
-  // Reste a payer global (toutes periodes confondues) -- somme des soldes
-  // reels issus de la collection "remunerations", pas du calcul par
-  // periode ci-dessus (un paiement solde un cumul, pas une plage de dates).
-  const resteAPayerGlobal = useMemo(() => {
-    return Object.values(closeuseTotals).reduce((s, t) => s + t.resteAPayer, 0)
-      + Object.values(livreurTotals).reduce((s, t) => s + t.resteAPayer, 0);
+  // Reste a payer par role (toutes periodes confondues) -- somme des soldes
+  // reels issus de la collection "remunerations", pas du calcul par periode
+  // ci-dessus (un paiement solde un cumul, pas une plage de dates).
+  const resteAPayerParRole = useMemo(() => {
+    const closeuse = Object.values(closeuseTotals).reduce((s, t) => s + t.resteAPayer, 0);
+    const livreur = Object.values(livreurTotals).reduce((s, t) => s + t.resteAPayer, 0);
+    return { closeuse, livreur, total: closeuse + livreur };
   }, [closeuseTotals, livreurTotals]);
 
   const remunPerOrderConfigured = role === "closeuse" ? remunCloseuse > 0 : remunLivreur > 0;
@@ -190,15 +194,15 @@ export default function Remuneration({ team, closeuses, livreurs, orders, onOpen
         />
         <StatCard
           label="Commissions Générées"
-          value={`${remunerationTotale.toLocaleString("fr-FR")} ${currency}`}
-          subtitle="Closeuses & Livreurs"
+          value={`${commissionsParRole.total.toLocaleString("fr-FR")} ${currency}`}
+          subtitle={`Closeuses ${commissionsParRole.closeuse.toLocaleString("fr-FR")} · Livreurs ${commissionsParRole.livreur.toLocaleString("fr-FR")}`}
           icon={<CoinIcon />}
           accent="purple"
         />
         <StatCard
           label="Solde Net à Régler"
-          value={`${resteAPayerGlobal.toLocaleString("fr-FR")} ${currency}`}
-          subtitle="Cumul en attente de paiement"
+          value={`${resteAPayerParRole.total.toLocaleString("fr-FR")} ${currency}`}
+          subtitle={`Closeuses ${resteAPayerParRole.closeuse.toLocaleString("fr-FR")} · Livreurs ${resteAPayerParRole.livreur.toLocaleString("fr-FR")}`}
           icon={<ClockIcon />}
           accent="orange"
         />
