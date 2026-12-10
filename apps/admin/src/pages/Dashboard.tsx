@@ -511,7 +511,6 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
       />
 
       {/* Mobile Top Bar */}
-      {page !== "zone_intelligence" && (
       <div className="sticky top-0 z-30 flex items-center justify-between border-b border-surface-border bg-surface/95 px-4 py-2.5 backdrop-blur-md md:hidden">
         <div className="flex items-center gap-2">
           <WariTrackLogo
@@ -542,9 +541,8 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
           />
         </div>
       </div>
-      )}
 
-      <main className={`min-w-0 flex-1 ${page === "zone_intelligence" ? "h-[calc(100vh-64px)] overflow-hidden p-0 md:h-screen" : "px-4 py-5 pb-24 md:px-6 md:py-4 md:pb-8"}`}>
+      <main className={`min-w-0 flex-1 ${page === "zone_intelligence" ? "flex h-[calc(100vh-124px)] flex-col overflow-hidden p-0 md:h-screen" : "px-4 py-5 pb-24 md:px-6 md:py-4 md:pb-8"}`}>
         {page !== "zone_intelligence" && (
         <ControlTower
           workspaceId={workspaceId}
@@ -559,7 +557,6 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
           </div>
         )}
         {/* Global Top Header Bar : Équilibré et structuré, recherche en haut avant raccourcis */}
-        {page !== "zone_intelligence" && (
         <header
           className={`border-b border-surface-border ${
             page === "ai_assistant" ? "mb-2 pb-2.5" : "mb-4 pb-3.5 space-y-3"
@@ -595,6 +592,7 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
               )}
 
               {/* Bouton d'aide Raccourcis Clavier */}
+              {page !== "zone_intelligence" && (
               <button
                 type="button"
                 onClick={() => setShowShortcutsModal(true)}
@@ -607,6 +605,7 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
                   ?
                 </kbd>
               </button>
+              )}
 
               {/* Notification Bell (Desktop uniquement car présent dans Mobile Top Bar) */}
               <div className="hidden md:flex items-center">
@@ -641,7 +640,7 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
           </div>
 
           {/* Ligne 2 : Filtres opérationnels & Recherche (remise à sa place normale à droite sur toutes les autres pages) */}
-          {page !== "ai_assistant" && (
+          {page !== "ai_assistant" && page !== "zone_intelligence" && (
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
                 {teams.length > 0 && page !== "teams" && (
@@ -674,7 +673,6 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
             </div>
           )}
         </header>
-        )}
 
         {/* WIZARD ONBOARDING OBLIGATOIRE TANT QU'AUCUNE ÉQUIPE N'EST CRÉÉE (PAS DE SKIP VERS UN COCKPIT VIDE) */}
         {teams.length === 0 && !teamsLoading && (
@@ -688,6 +686,7 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
         )}
 
         {/* CONTENU PRINCIPAL DE L'ONGLET AVEC PROTECTION ANTI-CRASH ISOLÉE */}
+        <div className={page === "zone_intelligence" ? "flex-1 min-h-0" : ""}>
         <TabErrorBoundary key={page} tabName={page}>
           {page === "ai_assistant" ? (
             <AiAssistant
@@ -862,6 +861,7 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
             </div>
           )}
         </TabErrorBoundary>
+        </div>
       </main>
 
       <MobileNav

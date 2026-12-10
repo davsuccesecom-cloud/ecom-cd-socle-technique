@@ -412,8 +412,9 @@
     .btn.blue { background: #1d4ed8; border-color: #2f5bff; color: #fff; }
     .btn.blue:hover { background: #2563eb; }
     .control-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; width: 100%; }
+    body[data-embedded="true"] .top-row { display: none; }
+    body[data-embedded="true"] header { background: transparent; border-bottom: 0; padding: 8px 18px 2px; }
     body[data-embedded="true"] .top-actions { display: none; }
-    body[data-embedded="true"] .page-title { padding-right: 52px; }
     .mode-switch { background: var(--ink-2); border-color: var(--line); }
     .mode-btn { color: #8ea2c7; }
     .mode-btn.active { background: #1a2a4d; border-color: #3d5a9a; color: #fff; }
@@ -645,7 +646,6 @@
           <div class="page-title">
             <div class="title-line">
               <h1>Zone Intelligence</h1>
-              <span class="source-badge" id="ctx-source">DÉMO</span>
             </div>
           </div>
 
@@ -661,6 +661,7 @@
             <button class="mode-btn" data-mode="traitement"><b>2</b> Traitement</button>
             <button class="mode-btn" data-mode="analyse"><b>3</b> Analyse</button>
           </div>
+          <span class="source-badge" id="ctx-source">DÉMO</span>
         </div>
       </div>
     </header>
@@ -1247,6 +1248,7 @@
       function renderCard(zone) {
         const isCut = zone.status === "cut";
         const maxRate = rate(zone);
+        const perCourier = Math.round(zone.flow / Math.max(1, zone.couriers));
         return `
           <article class="zone-card ${isCut ? "cut" : ""} ${zone.extended ? "extended" : ""}" data-zone="${zone.id}" data-status="${zone.status}">
             <div class="zone-head">
@@ -1272,6 +1274,7 @@
                   <div class="stat warn"><span>Annulées</span><b data-stat="cancelled">${zone.cancelled}</b></div>
                   <div class="stat ${maxRate >= 78 ? "ok" : "warn"}"><span>Taux</span><b data-stat="rate">${maxRate}%</b></div>
                   <div class="stat"><span>Cash</span><b data-stat="cash">${Math.round(zone.cash / 1000)}k</b></div>
+                  <div class="stat"><span>Charge</span><b>${perCourier}/liv.</b></div>
                 </div>
                 ${renderBars(zone)}
               </aside>
@@ -1282,6 +1285,7 @@
               <div class="diag-content">
                 <div><b>Cause probable :</b> ${zone.cause}</div>
                 <div style="margin-top:3px"><b>Action :</b> ${zone.action}</div>
+                ${zone.topReason ? `<div style="margin-top:3px;opacity:.85"><b>Motif dominant :</b> ${zone.topReason}</div>` : ""}
               </div>
               <button class="btn blue diag-btn" data-action="investigate">Enquêter en profondeur</button>
             </div>
@@ -1930,6 +1934,7 @@
             <div class="diag-content">
               <div><b>Cause probable :</b> ${zone.cause}</div>
               <div style="margin-top:3px"><b>Action :</b> ${zone.action}</div>
+              ${zone.topReason ? `<div style="margin-top:3px;opacity:.85"><b>Motif dominant :</b> ${zone.topReason}</div>` : ""}
             </div>
           </div>
           ${zone.hotspots
