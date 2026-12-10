@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import Sidebar from "../components/Sidebar";
 import MobileNav from "../components/MobileNav";
+import ControlTower from "../components/ControlTower";
 import CreateTeamForm from "../components/CreateTeamForm";
 import WariTrackOnboardingWizard from "../components/WariTrackOnboardingWizard";
 import MarketSelector from "../components/MarketSelector";
@@ -282,6 +283,50 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
     return getReceivedTs(o);
   };
 
+  // Anomalies live pour la Control Tower (indépendantes de la période affichée).
+  const controlTowerAlerts = useMemo(() => {
+    const now = Date.now();
+    const staleNew = allOrders.filter(
+      (o) => o.statutCloseuse === "nouveau" && now - getReceivedTs(o) > 20 * 60 * 1000
+    ).length;
+    const overdueReminders = allOrders.filter(
+      (o) => o.statutCloseuse === "programme" && o.reminderAt && o.reminderAt <= now
+    ).length;
+    const unassigned = allOrders.filter(
+      (o) =>
+        (o.statutCloseuse === "en_cours" || o.statutCloseuse === "programme") &&
+        !o.livreurId
+    ).length;
+    const stuck = allOrders.filter((o) => {
+      if (o.statutLivreur !== "recu" && o.statutLivreur !== "en_route") return false;
+      const ref = o.timestamps?.assignedToLivreur ?? getReceivedTs(o);
+      return now - ref > 3 * 60 * 60 * 1000;
+    }).length;
+    const duplicates = allOrders.filter(
+      (o) => o.isDuplicatePhone && o.statutCloseuse === "nouveau"
+    ).length;
+    return { staleNew, overdueReminders, unassigned, stuck, duplicates };
+  }, [allOrders]);
+
+  const controlTowerCounts = useMemo(() => {
+    let enAttente = 0;
+    let enCours = 0;
+    let livrees = 0;
+    let rejetees = 0;
+    for (const o of allOrders) {
+      if (o.statutCloseuse === "nouveau") enAttente += 1;
+      if (o.statutCloseuse === "en_cours" || o.statutCloseuse === "programme") enCours += 1;
+      if (o.statutCloseuse === "livre" || o.statutLivreur === "livre") livrees += 1;
+      else if (
+        o.statutCloseuse === "rejete" ||
+        o.statutCloseuse === "injoignable" ||
+        o.statutLivreur === "injoignable"
+      )
+        rejetees += 1;
+    }
+    return { total: allOrders.length, enAttente, enCours, livrees, rejetees };
+  }, [allOrders]);
+
   const orders = useMemo(() => {
     const { start, end } = periodRangeMs(period);
     return allOrders.filter((o) => {
@@ -477,6 +522,12 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
       </div>
 
       <main className="min-w-0 flex-1 px-4 py-5 pb-24 md:px-6 md:py-4 md:pb-8">
+        <ControlTower
+          workspaceId={workspaceId}
+          alerts={controlTowerAlerts}
+          counts={controlTowerCounts}
+          onNavigate={(nextPage) => setPage(nextPage)}
+        />
         {(pushPermission === "default" || pushPermission === "denied") && (
           <div className="mb-3">
             <PushPermissionPrompt permission={pushPermission} onRequest={requestPushPermission} />

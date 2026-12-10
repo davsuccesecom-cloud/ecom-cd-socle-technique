@@ -386,7 +386,10 @@ export async function sendMetaPurchaseEvent(
 }
 
 /**
- * Envoi de l'événement personnalisé "CommandeConfirmee" lors de la confirmation par la closeuse.
+ * Envoi de l'événement personnalisé "commande_confirmee" lors de la confirmation par la closeuse.
+ * Nom en minuscules + underscore conforme aux règles de nommage Meta.
+ * Cet événement reste un signal de qualité : l'optimisation doit se faire sur
+ * Lead (prise de commande) ou Purchase (livraison réelle).
  */
 export async function sendMetaConfirmedEvent(
   config: MetaCapiConfig,
@@ -398,12 +401,12 @@ export async function sendMetaConfirmedEvent(
 
   const currency = normalizeCurrency(config.currency, order.country);
   const cleanOrderRef = (order.orderNumber || order.sourceRowId || order.id).replace(/[^a-zA-Z0-9_-]/g, "");
-  const eventId = `${cleanOrderRef}_confirmed`;
+  const eventId = `${cleanOrderRef}_commande_confirmee`;
   const userData = buildUserData(order);
   const actionSource = (order.fbp || order.fbc || order.browserIp || order.pageUrl || order.userAgent) ? "website" : "other";
 
   const eventPayload: Record<string, unknown> = {
-    event_name: "CommandeConfirmee",
+    event_name: "commande_confirmee",
     event_time: Math.floor(Date.now() / 1000),
     event_id: eventId,
     action_source: actionSource,
@@ -412,6 +415,15 @@ export async function sendMetaConfirmedEvent(
       currency,
       value: order.amount,
       content_name: order.product || "Produit COD",
+      content_type: "product",
+      content_ids: [cleanTextForMeta(order.product || "produit_cod") || "produit_cod"],
+      contents: [
+        {
+          id: cleanTextForMeta(order.product || "produit_cod") || "produit_cod",
+          quantity: order.quantity || 1,
+          item_price: order.quantity && order.quantity > 0 ? order.amount / order.quantity : order.amount,
+        },
+      ],
       lead_quality: order.temperature || "hot",
     },
   };

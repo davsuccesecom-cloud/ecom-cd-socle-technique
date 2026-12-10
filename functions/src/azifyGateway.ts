@@ -1681,7 +1681,7 @@ export const azifyGateway = onRequest(
           const clientIp = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || item.ip || item.browserIp || "").split(",")[0].trim();
           const userAgent = String(req.headers["user-agent"] || item.userAgent || "").trim();
           const isTestOrder = Boolean(item.isTest || item.is_test || item.capiTestCode || item.capi_test_code);
-          const isMetaAds = Boolean(fbclid || fbc || item.trafficSource === "meta_ads" || item.source === "facebook" || item.source === "instagram" || isTestOrder || incomingPixelId);
+          const isMetaAds = Boolean(fbclid || fbc || item.trafficSource === "meta_ads" || item.source === "facebook" || item.source === "instagram" || isTestOrder);
           const azifyMetaEvent = String(item.metaEventSent || item.meta_event_sent || "").toLowerCase();
           const alreadySentPurchase = Boolean(item.capiSent === true || item.capi_sent === true || azifyMetaEvent === "purchase");
 
@@ -2127,7 +2127,9 @@ export const azifyGateway = onRequest(
         const clientIp = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || root.ip || root.browserIp || "").split(",")[0].trim();
         const userAgent = String(req.headers["user-agent"] || root.userAgent || "").trim();
         const isTestOrder = Boolean(root.isTest || root.is_test || root.capiTestCode || root.capi_test_code || (root.tracking && root.tracking.isTest));
-        const isMetaAds = Boolean(fbclid || fbc || root.trafficSource === "meta_ads" || root.source === "facebook" || root.source === "instagram" || isTestOrder || incomingPixelId);
+        // Un pixel configuré ne prouve pas une attribution publicitaire :
+        // seuls fbc/fbclid ou une source Meta explicite qualifient le trafic.
+        const isMetaAds = Boolean(fbclid || fbc || root.trafficSource === "meta_ads" || root.source === "facebook" || root.source === "instagram" || isTestOrder);
         const azifyMetaEvent = String(root.metaEventSent || root.meta_event_sent || "").toLowerCase();
         const alreadySentPurchase = Boolean(root.capiSent === true || root.capi_sent === true || azifyMetaEvent === "purchase");
 
