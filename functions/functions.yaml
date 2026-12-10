@@ -87,6 +87,20 @@
       "callableTrigger": {},
       "entryPoint": "aiProviders"
     },
+    "superAdminOverview": {
+      "availableMemoryMb": null,
+      "timeoutSeconds": null,
+      "minInstances": null,
+      "maxInstances": null,
+      "ingressSettings": null,
+      "concurrency": null,
+      "serviceAccountEmail": null,
+      "vpc": null,
+      "platform": "gcfv2",
+      "labels": {},
+      "callableTrigger": {},
+      "entryPoint": "superAdminOverview"
+    },
     "authenticateAccess": {
       "availableMemoryMb": null,
       "timeoutSeconds": null,

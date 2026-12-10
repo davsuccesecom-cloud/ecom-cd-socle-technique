@@ -30,6 +30,7 @@ export { trackSession, shopifyWebhook, getStorefrontTrackerScript, syncOrderUpda
 export { azifyGateway } from "./azifyGateway";
 import { syncOrderUpdateToAzify } from "./shopifyTracking";
 export { aiChatProxy, aiProviders } from "./aiProxy";
+export { superAdminOverview } from "./superAdmin";
 import {
   findBestCloseuseCandidate,
   rebalanceStaleNewOrders,
