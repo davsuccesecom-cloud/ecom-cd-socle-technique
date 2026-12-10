@@ -15,6 +15,7 @@ import {
   Keyboard,
   Search,
   X,
+  Activity,
 } from "lucide-react";
 import { NAV_ITEMS, ENABLED_KEYS } from "../navConfig";
 
@@ -40,6 +41,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   remuneration: Wallet,
   settings: Settings,
   landing: Globe,
+  health: Activity,
 };
 
 export default function MobileNav({

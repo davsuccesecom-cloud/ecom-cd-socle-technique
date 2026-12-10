@@ -34,6 +34,47 @@ const callUpdateEmployeeLanguages = httpsCallable(functions, "updateEmployeeLang
 const CLOSEUSE_URL = import.meta.env.VITE_CLOSEUSE_URL as string | undefined;
 const LIVREUR_URL = import.meta.env.VITE_LIVREUR_URL as string | undefined;
 
+function timeAgo(ts?: number) {
+  if (!ts) return "Jamais";
+  const diff = Date.now() - ts;
+  const min = Math.round(diff / 60000);
+  if (min < 1) return "À l'instant";
+  if (min < 60) return `Il y a ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `Il y a ${h} h`;
+  return `Il y a ${Math.round(h / 24)} j`;
+}
+
+function NotifBadge({ user }: { user: AppUser }) {
+  const hasToken = Array.isArray(user.fcmTokens) && user.fcmTokens.length > 0;
+  if (user.fcmPermission === "denied") {
+    return (
+      <span className="inline-flex items-center rounded-md border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-medium text-rose-300">
+        🔕 Notifs bloquées
+      </span>
+    );
+  }
+  if (hasToken) {
+    return (
+      <span className="inline-flex items-center rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+        🔔 Push actif
+      </span>
+    );
+  }
+  if (user.fcmPermission === "granted") {
+    return (
+      <span className="inline-flex items-center rounded-md border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+        🔄 Jeton en attente
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center rounded-md border border-slate-500/30 bg-slate-500/10 px-1.5 py-0.5 text-[10px] font-medium text-slate-400">
+      🔕 Notifs non activées
+    </span>
+  );
+}
+
 export default function Utilisateurs({
   workspaceId,
   team,
@@ -249,6 +290,7 @@ export default function Utilisateurs({
                   <th className="px-4 py-3 font-normal">Téléphone</th>
                   <th className="px-4 py-3 font-normal">Statut</th>
                   <th className="px-4 py-3 font-normal">Sessions</th>
+                  <th className="px-4 py-3 font-normal">Dernière connexion</th>
                   <th className="px-4 py-3 font-normal">Actions</th>
                 </tr>
               </thead>
@@ -314,8 +356,19 @@ export default function Utilisateurs({
                       <td className="px-4 py-3 text-slate-400">{user.phone || "—"}</td>
                       <td className="px-4 py-3">
                         <StatusBadge disabled={disabled} />
+                        <div className="mt-1">
+                          <NotifBadge user={user} />
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-slate-400">{link ? `${link.sessionsCount}/2` : "—"}</td>
+                      <td className="px-4 py-3 text-slate-400">
+                        <div>{timeAgo(user.lastLoginAt)}</div>
+                        {user.lastLoginDevice && (
+                          <div className="max-w-[180px] truncate text-[10px] text-slate-500">
+                            {user.lastLoginDevice}
+                          </div>
+                        )}
+                      </td>
                       <td className="px-4 py-3">
                         <UserActions
                           url={url}
@@ -398,7 +451,12 @@ export default function Utilisateurs({
                     </div>
                     <StatusBadge disabled={disabled} />
                   </div>
-                  <p className="mb-3 text-xs text-slate-500">Sessions : {link ? `${link.sessionsCount}/2` : "—"}</p>
+                  <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                    <span>Sessions : {link ? `${link.sessionsCount}/2` : "—"}</span>
+                    <span>·</span>
+                    <span>Connexion : {timeAgo(user.lastLoginAt)}</span>
+                    <NotifBadge user={user} />
+                  </div>
                   <UserActions
                     url={url}
                     busy={busyUserId === user.id}

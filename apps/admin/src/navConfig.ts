@@ -22,8 +22,9 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "caisse", label: "Caisse & Versements", shortLabel: "Caisse" },
   { key: "remuneration", label: "Rémunération" },
   { key: "settings", label: "Paramètres" },
+  { key: "health", label: "Santé & Sécurité", shortLabel: "Santé" },
   { key: "landing", label: "Vitrine & Landing 3D", shortLabel: "Landing" },
 ];
 
 // Pages réellement construites
-export const ENABLED_KEYS = ["overview", "comptabilite", "orders", "ai_assistant", "performance", "teams", "users", "caisse", "remuneration", "settings", "landing"];
+export const ENABLED_KEYS = ["overview", "comptabilite", "orders", "ai_assistant", "performance", "teams", "users", "caisse", "remuneration", "settings", "landing", "health"];

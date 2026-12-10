@@ -32,6 +32,7 @@ import {
   type Team,
 } from "@ecomcod/shared";
 import CallBar from "./CallBar";
+import ProcessingBar from "./ProcessingBar";
 
 interface OrderCardProps {
   order: Order;
@@ -109,7 +110,22 @@ export default function OrderCard({ order, team, livreurName, onCall, onEndCall,
 
   const embeddedMapsUrl = extractMapsUrl(order.addressNote) || extractMapsUrl(order.city);
   const directMapsUrl = (order as any).mapUrl || (order as any).googleMapsUrl || (order.shopifyData as any)?.googleMapsUrl || embeddedMapsUrl;
-  const directGpsCoords = (order as any).gpsCoordinates || (order.shopifyData as any)?.gpsCoordinates;
+  // Position exacte : on accepte gpsCoordinates, mais aussi latitude/longitude
+  // brutes (top-level ou shopifyData). Ainsi un ancien enregistrement qui n'a
+  // que les coordonnées ne retombe jamais sur une recherche de ville vague.
+  const rawLat = Number((order as any).latitude ?? (order.shopifyData as any)?.latitude);
+  const rawLng = Number((order as any).longitude ?? (order.shopifyData as any)?.longitude);
+  const coordsFromFields =
+    Number.isFinite(rawLat) &&
+    Number.isFinite(rawLng) &&
+    rawLat !== 0 &&
+    rawLng !== 0
+      ? `${rawLat.toFixed(6)},${rawLng.toFixed(6)}`
+      : null;
+  const directGpsCoords =
+    (order as any).gpsCoordinates ||
+    (order.shopifyData as any)?.gpsCoordinates ||
+    coordsFromFields;
 
   const displayLocation = stripGpsInfo(cleanLivreurLocation(order.city, order.shopifyData?.locationHint));
   const clientNoteClean = cleanCustomerNote(order.notes);
@@ -145,6 +161,12 @@ export default function OrderCard({ order, team, livreurName, onCall, onEndCall,
           : "border-slate-100 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-sm"
       } p-3`}
     >
+      {status === "en_route" && (
+        <ProcessingBar
+          orderCode={orderCode}
+          onFinish={() => setPendingFinalStatus("livre")}
+        />
+      )}
       {isCallActive && <CallBar onEndCall={handleEndCall} />}
       {team && order.teamId && order.teamId !== team.id && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[10px]">

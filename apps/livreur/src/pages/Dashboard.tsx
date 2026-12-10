@@ -259,9 +259,13 @@ export default function Dashboard({ workspaceId, teamId, livreurId }: DashboardP
             livreurName={livreurName}
             onCall={() => startCall(order.id, livreurId)}
             onEndCall={() => endCall(order.id)}
-            onChangeStatus={(status, extras?: LivreurUpdateExtras) =>
-              updateLivreurStatus(order.id, status, extras)
-            }
+            onChangeStatus={(status, extras?: LivreurUpdateExtras) => {
+              updateLivreurStatus(order.id, status, extras);
+              // Une commande prise en charge bascule immédiatement dans l'onglet
+              // « En cours » pour que le bandeau de suivi et le bouton Terminer
+              // restent visibles sous les yeux du livreur.
+              if (status === "en_route") setActiveTab("en_cours");
+            }}
           />
         ))}
       </main>

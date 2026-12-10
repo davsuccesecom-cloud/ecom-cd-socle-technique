@@ -111,6 +111,24 @@ function parseJsonBody(req) {
  * Extrait et valide les données de géolocalisation et carte réelle (Google Maps / GPS)
  */
 function extractMapAndLocation(root) {
+    // Sources imbriquées : les commandes Azify/Shopify peuvent transporter la
+    // position exacte dans shipping_address, customFields ou les note_attributes.
+    // On les lit toutes pour ne jamais retomber sur une simple recherche de ville.
+    const shipping = root.shipping_address || root.shippingAddress || {};
+    const customFields = root.customFields || root.custom_fields || {};
+    const noteAttrs = Array.isArray(root.note_attributes)
+        ? root.note_attributes
+        : Array.isArray(root.noteAttributes)
+            ? root.noteAttributes
+            : [];
+    const noteMap = {};
+    for (const attr of noteAttrs) {
+        const name = String(attr?.name ?? attr?.key ?? "").trim();
+        const value = String(attr?.value ?? "").trim();
+        if (name)
+            noteMap[name] = value;
+    }
+    const gpsFromNote = (noteMap.position_gps || noteMap.gps || "").match(/([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)/);
     let mapUrl = String(root.mapUrl ||
         root.mapsUrl ||
         root.googleMapsUrl ||
@@ -119,10 +137,19 @@ function extractMapAndLocation(root) {
         root.gpsLink ||
         root.map_url ||
         root.location_url ||
+        noteMap.google_maps_url ||
+        noteMap.maps ||
+        customFields.google_maps_url ||
+        customFields.googleMapsUrl ||
         (root.geo && (root.geo.mapUrl || root.geo.url)) ||
         "").trim() || null;
     let latRaw = root.latitude ??
         root.lat ??
+        shipping.latitude ??
+        shipping.lat ??
+        customFields.latitude ??
+        customFields.lat ??
+        (gpsFromNote ? gpsFromNote[1] : null) ??
         (root.geo && (root.geo.latitude ?? root.geo.lat)) ??
         (root.coordinates && typeof root.coordinates === "object" && !Array.isArray(root.coordinates)
             ? (root.coordinates.lat ?? root.coordinates.latitude)
@@ -130,6 +157,13 @@ function extractMapAndLocation(root) {
     let lngRaw = root.longitude ??
         root.lng ??
         root.lon ??
+        shipping.longitude ??
+        shipping.lng ??
+        shipping.lon ??
+        customFields.longitude ??
+        customFields.lng ??
+        customFields.lon ??
+        (gpsFromNote ? gpsFromNote[2] : null) ??
         (root.geo && (root.geo.longitude ?? root.geo.lng ?? root.geo.lon)) ??
         (root.coordinates && typeof root.coordinates === "object" && !Array.isArray(root.coordinates)
             ? (root.coordinates.lng ?? root.coordinates.longitude)
@@ -1524,7 +1558,7 @@ exports.azifyGateway = (0, https_1.onRequest)({
                 const clientIp = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || item.ip || item.browserIp || "").split(",")[0].trim();
                 const userAgent = String(req.headers["user-agent"] || item.userAgent || "").trim();
                 const isTestOrder = Boolean(item.isTest || item.is_test || item.capiTestCode || item.capi_test_code);
-                const isMetaAds = Boolean(fbclid || fbc || item.trafficSource === "meta_ads" || item.source === "facebook" || item.source === "instagram" || isTestOrder || incomingPixelId);
+                const isMetaAds = Boolean(fbclid || fbc || item.trafficSource === "meta_ads" || item.source === "facebook" || item.source === "instagram" || isTestOrder);
                 const azifyMetaEvent = String(item.metaEventSent || item.meta_event_sent || "").toLowerCase();
                 const alreadySentPurchase = Boolean(item.capiSent === true || item.capi_sent === true || azifyMetaEvent === "purchase");
                 const orderRef = db.collection("workspaces").doc(targetWorkspaceId).collection("orders").doc(orderId);
@@ -1928,7 +1962,9 @@ exports.azifyGateway = (0, https_1.onRequest)({
             const clientIp = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || root.ip || root.browserIp || "").split(",")[0].trim();
             const userAgent = String(req.headers["user-agent"] || root.userAgent || "").trim();
             const isTestOrder = Boolean(root.isTest || root.is_test || root.capiTestCode || root.capi_test_code || (root.tracking && root.tracking.isTest));
-            const isMetaAds = Boolean(fbclid || fbc || root.trafficSource === "meta_ads" || root.source === "facebook" || root.source === "instagram" || isTestOrder || incomingPixelId);
+            // Un pixel configuré ne prouve pas une attribution publicitaire :
+            // seuls fbc/fbclid ou une source Meta explicite qualifient le trafic.
+            const isMetaAds = Boolean(fbclid || fbc || root.trafficSource === "meta_ads" || root.source === "facebook" || root.source === "instagram" || isTestOrder);
             const azifyMetaEvent = String(root.metaEventSent || root.meta_event_sent || "").toLowerCase();
             const alreadySentPurchase = Boolean(root.capiSent === true || root.capi_sent === true || azifyMetaEvent === "purchase");
             const now = Date.now();

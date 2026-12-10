@@ -176,7 +176,12 @@ export function useNotifications(workspaceId: string | null, userId: string | nu
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
-        const mapped = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }) as AppNotification);
+        const mapped = snapshot.docs
+          .map((d) => ({ id: d.id, ...d.data() }) as AppNotification & { userId?: string })
+          // Le cockpit admin ne doit pas afficher les notifications ciblant un
+          // employé précis (elles appartiennent à SA cloche). Sans ce filtre,
+          // le compteur admin était gonflé et mélangeait les audiences.
+          .filter((n) => Boolean(userId) || !n.userId);
         setNotifications(mapped);
         setLoading(false);
 

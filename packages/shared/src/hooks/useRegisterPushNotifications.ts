@@ -227,6 +227,30 @@ export function useRegisterPushNotifications(
   const swRegRef = useRef<ServiceWorkerRegistration | undefined>(undefined);
   const succeededRef = useRef(false);
 
+  // Remonte l'état réel de la permission au cockpit admin (page Santé).
+  // Ainsi l'admin voit immédiatement qui a bloqué les notifications, sans
+  // attendre qu'une commande échoue silencieusement.
+  useEffect(() => {
+    if (!workspaceId || !userId) return;
+    const current =
+      typeof Notification === "undefined" ? "unsupported" : Notification.permission;
+    const cacheKey = `waritrack_fcm_permission_${userId}`;
+    try {
+      if (localStorage.getItem(cacheKey) === current) return;
+    } catch {}
+    setDoc(
+      doc(getDb(), "workspaces", workspaceId, "users", userId),
+      { fcmPermission: current, fcmPermissionAt: Date.now() },
+      { merge: true }
+    )
+      .then(() => {
+        try {
+          localStorage.setItem(cacheKey, current);
+        } catch {}
+      })
+      .catch(() => {});
+  }, [workspaceId, userId, permission]);
+
   const requestPushPermission = useCallback(async () => {
     if (!("Notification" in window) || !("serviceWorker" in navigator)) return "unsupported" as const;
     if (!workspaceId || !userId || !vapidKey) return Notification.permission;

@@ -73,6 +73,26 @@ export function extractMapAndLocation(root: any): {
   longitude: number | null;
   mapAddress: string | null;
 } {
+  // Sources imbriquées : les commandes Azify/Shopify peuvent transporter la
+  // position exacte dans shipping_address, customFields ou les note_attributes.
+  // On les lit toutes pour ne jamais retomber sur une simple recherche de ville.
+  const shipping = root.shipping_address || root.shippingAddress || {};
+  const customFields = root.customFields || root.custom_fields || {};
+  const noteAttrs = Array.isArray(root.note_attributes)
+    ? root.note_attributes
+    : Array.isArray(root.noteAttributes)
+      ? root.noteAttributes
+      : [];
+  const noteMap: Record<string, string> = {};
+  for (const attr of noteAttrs) {
+    const name = String(attr?.name ?? attr?.key ?? "").trim();
+    const value = String(attr?.value ?? "").trim();
+    if (name) noteMap[name] = value;
+  }
+  const gpsFromNote = (noteMap.position_gps || noteMap.gps || "").match(
+    /([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)/
+  );
+
   let mapUrl = String(
     root.mapUrl ||
     root.mapsUrl ||
@@ -82,6 +102,10 @@ export function extractMapAndLocation(root: any): {
     root.gpsLink ||
     root.map_url ||
     root.location_url ||
+    noteMap.google_maps_url ||
+    noteMap.maps ||
+    customFields.google_maps_url ||
+    customFields.googleMapsUrl ||
     (root.geo && (root.geo.mapUrl || root.geo.url)) ||
     ""
   ).trim() || null;
@@ -89,6 +113,11 @@ export function extractMapAndLocation(root: any): {
   let latRaw =
     root.latitude ??
     root.lat ??
+    shipping.latitude ??
+    shipping.lat ??
+    customFields.latitude ??
+    customFields.lat ??
+    (gpsFromNote ? gpsFromNote[1] : null) ??
     (root.geo && (root.geo.latitude ?? root.geo.lat)) ??
     (root.coordinates && typeof root.coordinates === "object" && !Array.isArray(root.coordinates)
       ? (root.coordinates.lat ?? root.coordinates.latitude)
@@ -98,6 +127,13 @@ export function extractMapAndLocation(root: any): {
     root.longitude ??
     root.lng ??
     root.lon ??
+    shipping.longitude ??
+    shipping.lng ??
+    shipping.lon ??
+    customFields.longitude ??
+    customFields.lng ??
+    customFields.lon ??
+    (gpsFromNote ? gpsFromNote[2] : null) ??
     (root.geo && (root.geo.longitude ?? root.geo.lng ?? root.geo.lon)) ??
     (root.coordinates && typeof root.coordinates === "object" && !Array.isArray(root.coordinates)
       ? (root.coordinates.lng ?? root.coordinates.longitude)

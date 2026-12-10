@@ -316,6 +316,11 @@ export interface AppUser {
   reminderWindowEnd?: string;
   languages?: string[]; // Langues et dialectes locaux parlés par l'employé
   allocatedTeamIds?: string[]; // IDs des équipes emprunteuses (strictement du même pays defaultCountry)
+  lastLoginAt?: number;
+  lastLoginDevice?: string;
+  fcmPermission?: "granted" | "denied" | "default" | "unsupported";
+  fcmPermissionAt?: number;
+  fcmLastSeen?: number;
 }
 
 export interface AccessLink {

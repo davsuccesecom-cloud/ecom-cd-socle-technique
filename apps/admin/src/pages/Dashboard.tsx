@@ -55,6 +55,7 @@ import CaisseLivreurs from "./CaisseLivreurs";
 import AiAssistant from "./AiAssistant";
 import ComptabiliteStock from "./ComptabiliteStock";
 import LandingPage from "./LandingPage";
+import SanteSysteme from "./SanteSysteme";
 import PeriodSelector, { type Period, periodRangeMs, periodLabel } from "../components/PeriodSelector";
 
 interface DashboardProps {
@@ -114,6 +115,10 @@ const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
   settings: {
     title: "Paramètres Système",
     subtitle: "Boutiques Shopify, règles métiers, Meta CAPI et intégrations",
+  },
+  health: {
+    title: "Santé & Sécurité",
+    subtitle: "Notifications réelles, connexions boutiques, tournées bloquées et journal des accès",
   },
 };
 
@@ -736,6 +741,14 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
               livreurs={livreurs}
               orders={orders}
               onOpenCaisse={() => setPage("caisse")}
+            />
+          ) : page === "health" ? (
+            <SanteSysteme
+              workspaceId={workspaceId}
+              orders={allOrders}
+              closeuses={closeuses}
+              livreurs={livreurs}
+              teams={teams}
             />
           ) : page === "settings" ? (
             <Parametres workspaceId={workspaceId} team={activeTeam} teams={teams} orders={allOrders} />

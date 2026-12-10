@@ -20,6 +20,7 @@ import {
   ArrowUpRight,
   PanelLeftOpen,
   Calculator,
+  Activity,
 } from "lucide-react";
 
 interface SidebarProps {
@@ -73,6 +74,7 @@ const GROUPS: NavGroup[] = [
     title: "Système",
     items: [
       { key: "settings", label: "Paramètres & Flux", icon: Settings },
+      { key: "health", label: "Santé & Sécurité", icon: Activity },
     ],
   },
 ];

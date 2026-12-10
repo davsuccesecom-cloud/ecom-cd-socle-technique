@@ -144,6 +144,21 @@ export const authenticateAccess = onCall(async (request) => {
   };
   await linkDoc.ref.update({ activeSessions: [newSession] });
 
+  // Trace de connexion lisible côté admin (l'onglet Utilisateurs affiche
+  // « Dernière connexion »). On garde aussi l'appareil pour le support.
+  await db
+    .collection("workspaces")
+    .doc(link.workspaceId)
+    .collection("users")
+    .doc(link.userId)
+    .set(
+      {
+        lastLoginAt: newSession.connectedAt,
+        lastLoginDevice: newSession.deviceLabel,
+      },
+      { merge: true }
+    );
+
   await notifyAdmins(
     link.workspaceId,
     "Nouvelle connexion",
@@ -2443,12 +2458,22 @@ async function sendMulticastAndPruneTokens(opts: PushMulticastOptions): Promise<
           `Token invalide/echec [${offset + i}] pour user ${userId} (${code ?? "unknown"}):`,
           r.error?.message
         );
+        // Certains abonnements WebPush sont rejetés définitivement par le service
+        // tiers (VAPID désynchronisé, abonnement expiré côté navigateur). Ces
+        // erreurs ne doivent pas rester dans fcmTokens : sinon le token échoue à
+        // chaque envoi sans jamais être purgé. On le retire pour forcer le client
+        // à se réenregistrer (mécanisme anti-zombie côté PWA).
+        const errorMessage = String(r.error?.message || "");
+        const isPermanentlyRejected =
+          errorMessage.includes("THIRD_PARTY_PERMISSION_DENIED") ||
+          errorMessage.includes("Permission denied by the third party webpush service");
         if (
           code === "messaging/registration-token-not-registered" ||
           code === "messaging/invalid-registration-token" ||
           code === "messaging/mismatched-credential" ||
           code === "messaging/invalid-argument" ||
-          code === "messaging/unregistered"
+          code === "messaging/unregistered" ||
+          isPermanentlyRejected
         ) {
           invalidTokens.push(chunk[i]);
         }
