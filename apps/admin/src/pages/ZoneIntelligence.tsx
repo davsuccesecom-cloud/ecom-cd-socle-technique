@@ -3,6 +3,7 @@ import { getApp } from "firebase/app";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import type { AppUser, Order, Team } from "@ecomcod/shared";
 import { useTheme } from "../hooks/useTheme";
+import NotificationBell from "../components/NotificationBell";
 
 interface ZoneIntelligenceProps {
   workspaceId: string;
@@ -399,7 +400,7 @@ export default function ZoneIntelligence({
   }
 
   return (
-    <div className="h-full w-full overflow-hidden">
+    <div className="relative h-full w-full overflow-hidden">
       <iframe
         key={frameKey}
         ref={iframeRef}
@@ -408,6 +409,11 @@ export default function ZoneIntelligence({
         className="h-full w-full border-0"
         loading="eager"
       />
+      <div className="pointer-events-none absolute right-3 top-3 z-30">
+        <div className="pointer-events-auto rounded-xl border border-surface-border bg-surface-raised p-1 shadow-lg">
+          <NotificationBell workspaceId={workspaceId} />
+        </div>
+      </div>
     </div>
   );
 }

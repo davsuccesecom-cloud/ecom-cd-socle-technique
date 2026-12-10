@@ -412,6 +412,8 @@
     .btn.blue { background: #1d4ed8; border-color: #2f5bff; color: #fff; }
     .btn.blue:hover { background: #2563eb; }
     .control-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; width: 100%; }
+    body[data-embedded="true"] .top-actions { display: none; }
+    body[data-embedded="true"] .page-title { padding-right: 52px; }
     .mode-switch { background: var(--ink-2); border-color: var(--line); }
     .mode-btn { color: #8ea2c7; }
     .mode-btn.active { background: #1a2a4d; border-color: #3d5a9a; color: #fff; }
@@ -641,12 +643,10 @@
       <div class="topbar">
         <div class="top-row">
           <div class="page-title">
-            <span class="eyebrow">Opérations · Analyse</span>
             <div class="title-line">
               <h1>Zone Intelligence</h1>
               <span class="source-badge" id="ctx-source">DÉMO</span>
             </div>
-            <p>Cartographie réelle, flux terrain et enquête par zone</p>
           </div>
 
           <div class="top-actions">
@@ -661,49 +661,11 @@
             <button class="mode-btn" data-mode="traitement"><b>2</b> Traitement</button>
             <button class="mode-btn" data-mode="analyse"><b>3</b> Analyse</button>
           </div>
-
-          <div class="filters">
-            <button class="chip active" data-filter="all">Toutes</button>
-            <button class="chip" data-filter="active">Actives</button>
-            <button class="chip" data-filter="cut">Coupées</button>
-            <button class="chip" data-filter="critical">Critiques</button>
-          </div>
         </div>
       </div>
     </header>
 
     <main>
-      <section class="kpi-strip">
-        <div class="kpi-card"><div class="k-label">Zones</div><div class="k-value" id="kpi-zones">—</div><div class="k-hint">Territoires suivis</div></div>
-        <div class="kpi-card"><div class="k-label">Flux</div><div class="k-value" id="kpi-flow">—</div><div class="k-hint">Colis suivis</div></div>
-        <div class="kpi-card bad"><div class="k-label">Rejets</div><div class="k-value" id="kpi-failed">—</div><div class="k-hint">Non-livraisons</div></div>
-        <div class="kpi-card ok"><div class="k-label">Taux</div><div class="k-value" id="kpi-rate">—</div><div class="k-hint">Livraison</div></div>
-        <div class="kpi-card"><div class="k-label">Cash</div><div class="k-value" id="kpi-cash">—</div><div class="k-hint">En circulation</div></div>
-      </section>
-
-      <section class="diagnostic-bar">
-        <div>
-          <h2>Zones à forte densité de non-livraison</h2>
-          <p>
-            Les points de traitement sont posés sur le terrain à partir des positions livreurs.
-            En analyse, les flux sont coupés et les cellules sont colorées selon la densité de rejet
-            ou de livraison, pour isoler la cause et corriger la logistique.
-          </p>
-        </div>
-        <div class="diag-list" id="diag-list"></div>
-      </section>
-
-      <section class="overview">
-        <div class="overview-head">
-          <div>
-            <h2>Réseau d'opérations · Afrique de l'Ouest</h2>
-            <p>Limites réelles des villes · cliquez sur un hub pour ouvrir sa zone</p>
-          </div>
-          <span class="cc geo-badge">Esri · OSM</span>
-        </div>
-        <div class="overview-map" id="overview-map"></div>
-      </section>
-
       <section class="zones-grid" id="zones-grid"></section>
 
       <div class="legend">
@@ -780,6 +742,7 @@
       const grid = $("zones-grid");
       const state = { mode: "flux", filter: "all", theme: "dark", expanded: false, aiZone: null };
       const EMBEDDED = window.parent !== window;
+      if (EMBEDDED) document.body.dataset.embedded = "true";
       const zoneMaps = new Map();
       const boundaryCacheKey = "waritrack_zone_boundaries_v3";
       let overviewMap = null;
@@ -1580,25 +1543,31 @@
       }
 
       function updateKpis() {
+        const set = (id, value) => {
+          const el = $(id);
+          if (el) el.textContent = value;
+        };
         const totalFlow = zones.reduce((a, z) => a + z.flow, 0);
         const totalFailed = zones.reduce((a, z) => a + z.failed, 0);
         const totalDelivered = zones.reduce((a, z) => a + z.delivered, 0);
         const totalCash = zones.reduce((a, z) => a + z.cash, 0);
-        $("kpi-zones").textContent = String(zones.length);
-        $("kpi-flow").textContent = totalFlow.toLocaleString("fr-FR");
-        $("kpi-failed").textContent = totalFailed.toLocaleString("fr-FR");
-        $("kpi-rate").textContent = Math.round((totalDelivered / Math.max(1, totalFlow)) * 100) + "%";
-        $("kpi-cash").textContent = Math.round(totalCash / 1000000) + "M";
+        set("kpi-zones", String(zones.length));
+        set("kpi-flow", totalFlow.toLocaleString("fr-FR"));
+        set("kpi-failed", totalFailed.toLocaleString("fr-FR"));
+        set("kpi-rate", Math.round((totalDelivered / Math.max(1, totalFlow)) * 100) + "%");
+        set("kpi-cash", Math.round(totalCash / 1000000) + "M");
         const ctx = $("ctx-zones");
         if (ctx) ctx.textContent = zones.length + " zones";
       }
 
       function updateDiagnostics() {
+        const list = $("diag-list");
+        if (!list) return;
         const all = zones.flatMap((z) =>
           z.hotspots.map((h) => ({ ...h, zone: z.name, cut: z.status === "cut" }))
         );
         all.sort((a, b) => b.failures - a.failures);
-        $("diag-list").innerHTML = all
+        list.innerHTML = all
           .slice(0, 4)
           .map(
             (h) =>
