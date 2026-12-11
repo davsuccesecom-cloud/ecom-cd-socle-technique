@@ -462,6 +462,80 @@
       opacity: 0; pointer-events: none; transition: opacity .25s ease;
     }
     .ai-backdrop.open { opacity: 1; pointer-events: auto; }
+
+    /* Espace d'enquête multi-pages */
+    .ai-workspace {
+      position: fixed; inset: 0; z-index: 160;
+      display: none; background: var(--ink);
+    }
+    .ai-workspace.open { display: flex; }
+    .ai-rail {
+      width: 286px; flex: 0 0 286px;
+      display: flex; flex-direction: column; gap: 10px;
+      padding: 14px; border-right: 1px solid var(--line);
+      background: var(--ink-2); overflow-y: auto;
+    }
+    .ai-rail-head h2 { margin: 3px 0 0; font-size: 15px; font-weight: 800; color: #eef3ff; }
+    .ai-rail-head p { margin: 5px 0 0; font-size: 10px; line-height: 1.5; color: var(--muted); }
+    .ai-thread-list { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+    .ai-thread-item {
+      display: flex; align-items: center; gap: 8px;
+      width: 100%; padding: 8px 9px;
+      border: 1px solid var(--line); border-radius: 9px;
+      background: var(--ink-3); color: var(--muted);
+      text-align: left; cursor: pointer;
+      transition: .15s ease;
+    }
+    .ai-thread-item:hover { border-color: var(--thread-color); color: #fff; }
+    .ai-thread-item.active {
+      border-color: var(--thread-color); color: #fff;
+      box-shadow: inset 3px 0 0 var(--thread-color);
+      background: rgba(255,255,255,.045);
+    }
+    .ai-thread-item .ai-thread-dot { flex: 0 0 auto; }
+    .ai-thread-item-body { min-width: 0; }
+    .ai-thread-item-body b { display: block; font-size: 10.5px; color: #e9efff; }
+    .ai-thread-item-body span { display: block; font-size: 8.5px; color: var(--muted-2); }
+    .ai-thread-dot { width: 8px; height: 8px; border-radius: 99px; background: var(--thread-color, #fb7185); box-shadow: 0 0 8px var(--thread-color, #fb7185); }
+    .ai-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .ai-thread-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 11px 16px; border-bottom: 1px solid var(--line);
+      border-left: 3px solid var(--thread-color, #fb7185);
+      background: var(--ink-2);
+    }
+    .ai-thread-title { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .ai-thread-title > div { min-width: 0; }
+    .ai-thread-title h2 { margin: 3px 0 0; font-size: 14px; font-weight: 800; color: #eef3ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ai-thread-title .ai-eyebrow { white-space: nowrap; }
+    .ai-thread-item-body { min-width: 0; }
+    .ai-thread-item-body b,
+    .ai-thread-item-body span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ai-thread-actions { display: flex; align-items: center; gap: 6px; }
+    .ai-thread-actions .ai-select { width: auto; min-width: 190px; margin-top: 0; }
+    .ai-conversation {
+      flex: 1; min-height: 0; display: flex; flex-direction: column;
+      margin: 12px 16px 16px; border: 1px solid var(--thread-color, #fb7185);
+      border-radius: 12px; overflow: hidden; background: var(--ink-2);
+    }
+    .ai-conversation .ai-context { border-bottom: 1px solid var(--line); }
+    .ai-conversation .ai-thread { background: var(--ink-2); }
+    .ai-conversation .ai-compose { border-top: 1px solid var(--line); background: var(--ink-2); }
+    .ai-conversation .ai-foot { background: var(--ink-2); }
+    html[data-theme="light"] .ai-workspace { background: #eef1f7; }
+    html[data-theme="light"] .ai-rail { background: #ffffff; border-color: #dce3ee; }
+    html[data-theme="light"] .ai-rail-head h2,
+    html[data-theme="light"] .ai-thread-title h2,
+    html[data-theme="light"] .ai-thread-item-body b { color: #0f172a; }
+    html[data-theme="light"] .ai-rail-head p,
+    html[data-theme="light"] .ai-thread-item-body span { color: #5b6b85; }
+    html[data-theme="light"] .ai-thread-item { background: #f8fafc; border-color: #dce3ee; color: #5b6b85; }
+    html[data-theme="light"] .ai-thread-bar { background: #ffffff; border-color: #dce3ee; }
+    html[data-theme="light"] .ai-conversation,
+    html[data-theme="light"] .ai-conversation .ai-thread,
+    html[data-theme="light"] .ai-conversation .ai-compose,
+    html[data-theme="light"] .ai-conversation .ai-foot { background: #ffffff; }
+    html[data-theme="light"] .ai-compose input { background: #f8fafc; color: #0f172a; }
     .ai-drawer {
       position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 94vw);
       background: var(--ink-2); border-left: 1px solid var(--line);
@@ -650,6 +724,13 @@
     html[data-theme="light"] .ai-foot { background: #ffffff; }
     html[data-theme="light"] .ai-compose input { background: #f8fafc; color: #0f172a; }
     html[data-theme="light"] .ai-compose input::placeholder { color: #94a3b8; }
+    @media (max-width: 900px) {
+      .ai-rail { width: 210px; flex-basis: 210px; padding: 10px; }
+      .ai-thread-actions .ai-select { display: none; }
+      .ai-thread-bar { padding: 9px 10px; }
+      .ai-thread-title h2 { font-size: 13px; }
+      .ai-conversation { margin: 8px 10px 10px; }
+    }
     html[data-theme="light"] .loading { background: rgba(238,241,247,.96); }
     html[data-theme="light"] .toast { background: #ffffff; border-color: #cbd5e1; color: #0f172a; }
     html[data-theme="light"] .overview-map,
@@ -714,30 +795,49 @@
     </main>
   </div>
 
-  <div class="ai-backdrop" id="ai-backdrop"></div>
-  <aside class="ai-drawer" id="ai-drawer" aria-hidden="true">
-    <div class="ai-head">
-      <div>
-        <span class="ai-eyebrow">Enquête IA</span>
-        <h2 id="ai-title">Togo · Lomé Centre</h2>
-        <select class="ai-select" id="ai-zone-select" aria-label="Choisir la zone à enquêter"></select>
+  <div class="ai-workspace" id="ai-workspace" aria-hidden="true">
+    <aside class="ai-rail">
+      <div class="ai-rail-head">
+        <span class="ai-eyebrow">Enquêtes terrain</span>
+        <h2>Analyste logistique</h2>
+        <p>Une conversation par équipe et par pays. Les fils ne se mélangent jamais.</p>
       </div>
-      <button class="icon-btn" id="ai-close" type="button">Fermer</button>
-    </div>
-    <div class="ai-context">
-      <div class="ai-ctx"><span>Colis</span><b id="ai-ctx-flow">—</b></div>
-      <div class="ai-ctx"><span>Rejets</span><b id="ai-ctx-failed">—</b></div>
-      <div class="ai-ctx"><span>Taux</span><b id="ai-ctx-rate">—</b></div>
-    </div>
-    <div class="ai-thread" id="ai-thread"></div>
-    <div class="ai-compose">
-      <input id="ai-input" placeholder="Demander à l'IA d'enquêter..." />
-      <button class="btn primary" id="ai-send" type="button">Envoyer</button>
-    </div>
-    <div class="ai-foot">
-      <button class="btn ai" id="ai-inject" type="button">Injecter le plan dans la zone</button>
-    </div>
-  </aside>
+      <div class="ai-thread-list" id="ai-thread-list"></div>
+      <button class="btn" id="ai-workspace-back" type="button">Retour à la carte</button>
+    </aside>
+
+    <section class="ai-main">
+      <div class="ai-thread-bar" id="ai-thread-bar">
+        <div class="ai-thread-title">
+          <span class="ai-thread-dot" id="ai-thread-dot"></span>
+          <div>
+            <span class="ai-eyebrow">Analyse logistique</span>
+            <h2 id="ai-title">Togo · Lomé Centre</h2>
+          </div>
+        </div>
+        <div class="ai-thread-actions">
+          <select class="ai-select" id="ai-zone-select" aria-label="Choisir la zone à enquêter"></select>
+          <button class="icon-btn" id="ai-close" type="button" title="Fermer l'analyse">✕</button>
+        </div>
+      </div>
+
+      <div class="ai-conversation" id="ai-conversation">
+        <div class="ai-context">
+          <div class="ai-ctx"><span>Colis</span><b id="ai-ctx-flow">—</b></div>
+          <div class="ai-ctx"><span>Rejets</span><b id="ai-ctx-failed">—</b></div>
+          <div class="ai-ctx"><span>Taux</span><b id="ai-ctx-rate">—</b></div>
+        </div>
+        <div class="ai-thread" id="ai-thread"></div>
+        <div class="ai-compose">
+          <input id="ai-input" placeholder="Demander à l'IA d'enquêter..." />
+          <button class="btn primary" id="ai-send" type="button">Envoyer</button>
+        </div>
+        <div class="ai-foot">
+          <button class="btn ai" id="ai-inject" type="button">Injecter le plan dans la zone</button>
+        </div>
+      </div>
+    </section>
+  </div>
 
   <div class="map-modal" id="map-modal" aria-hidden="true">
     <div class="map-modal-inner">
@@ -1813,14 +1913,30 @@
         return `${zone.flow} colis · ${zone.failed} rejets (${Math.round((zone.failed / Math.max(1, zone.flow)) * 100)}%) · ${zone.cancelled} annulations`;
       }
       function aiSummary(zone) {
-        const top = zone.hotspots.slice().sort((a, b) => b.failures - a.failures)[0];
+        const top =
+          (Array.isArray(zone.hotspots) ? zone.hotspots.slice().sort((a, b) => b.failures - a.failures) : [])[0] ||
+          { label: zone.name, failures: zone.failed, total: zone.flow };
         const perCourier = Math.round(zone.flow / Math.max(1, zone.couriers));
         return `J'ai ouvert l'enquête sur ${zone.name} (${zone.country}).\n\n${aiContextText(zone)}. Charge moyenne : ${perCourier} colis par livreur.\n\nSignal fort : ${top.label} concentre ${top.failures} rejets sur ${top.total} colis. Cause probable : ${zone.cause}\n\nLecture logistique : les rejets se concentrent sur peu de cellules, ce qui pointe vers un problème local d'adresse ou de couverture, pas un problème général de la zone.\n\nPlan recommandé :\n1. ${zone.action}\n2. Contrôler les repères GPS et les notes des cellules rouges.\n3. Suivre le taux de rejet sur 7 jours et réaffecter un livreur si la densité reste supérieure à 20 %.`;
       }
       function aiReply(zone, question) {
         const q = question.toLowerCase();
         const perCourier = Math.round(zone.flow / Math.max(1, zone.couriers));
-        const top = zone.hotspots.slice().sort((a, b) => b.failures - a.failures)[0];
+        const top =
+          (Array.isArray(zone.hotspots) ? zone.hotspots.slice().sort((a, b) => b.failures - a.failures) : [])[0] ||
+          { label: zone.name, failures: zone.failed, total: zone.flow };
+        if (q.includes("motif") || q.includes("rejet") || q.includes("pourquoi") || q.includes("cause")) {
+          return `Le motif dominant sur ${zone.name} est : ${zone.topReason || zone.cause}. Le point critique est ${top.label} (${top.failures}/${top.total}).\n\nJe te conseille de croiser ce motif avec les notes de livraison, les créneaux horaires et le livreur affecté. Si le motif est “client injoignable”, le problème est souvent un créneau ou un numéro mal saisi. Si c'est “adresse”, c'est un repère GPS ou une qualité d'adresse.`;
+        }
+        if (q.includes("rapid") || q.includes("délai") || q.includes("delai") || q.includes("temps") || q.includes("vitesse")) {
+          return `Le taux de livraison de ${zone.name} est de ${rate(zone)} %. La rapidité ne se lit pas seulement au taux : il faut comparer le délai entre l'assignation et la livraison, puis entre la commande et le premier appel. Si les rejets montent sur les colis traités rapidement, le problème est probablement un manque de confirmation ou une adresse non vérifiée. Si les rejets montent sur les colis lents, c'est plutôt la couverture livreur ou le créneau.`;
+        }
+        if (q.includes("closer") || q.includes("closeuse") || q.includes("conseiller")) {
+          return `Côté closing sur ${zone.name}, le sujet n'est pas seulement le volume : il faut regarder les motifs de rejet par closeuse et par créneau. Si une closeuse confirme puis que le colis est rejeté sur le terrain, le problème est plutôt l'adresse ou la promesse de livraison. Si les rejets arrivent avant l'assignation, c'est la qualification du client qui est en cause.`;
+        }
+        if (q.includes("solution") || q.includes("plan") || q.includes("améliorer") || q.includes("ameliorer") || q.includes("corriger") || q.includes("action")) {
+          return `Plan d'action pour ${zone.name} :\n1. ${zone.action}\n2. Contrôler les repères GPS et les notes des cellules rouges.\n3. Suivre le taux de rejet sur 7 jours.\n4. Réaffecter un livreur si la densité de rejet reste supérieure à 20 %.\n5. Revalider les adresses des clients avant la prochaine vague.`;
+        }
         if (q.includes("adresse") || q.includes("gps") || q.includes("repère") || q.includes("repere")) {
           return `Les rejets de ${zone.name} sont concentrés sur ${top.label} (${top.failures}/${top.total}). La cause la plus probable est l'adresse : repère incomplet, quartier mal orthographié ou point GPS absent.\n\nJe recommande :\n1. Appel de confirmation systématique avant expédition sur les cellules rouges.\n2. Repère GPS ou point de référence obligatoire.\n3. Vérifier les notes de livraison des 10 derniers rejets pour confirmer le motif dominant.`;
         }
@@ -1838,56 +1954,159 @@
         }
         return `Voici ma lecture de ${zone.name} : ${aiContextText(zone)}. Le point critique est ${top.label} (${top.failures}/${top.total}). ${zone.cause}\n\nPose-moi une question sur les adresses, les livreurs, les créneaux, la campagne ou le cash, et je te sors l'analyse correspondante.`;
       }
-      function appendAiMessage(role, text) {
-        const thread = $("ai-thread");
-        const el = document.createElement("div");
-        el.className = "ai-msg " + role;
-        if (role === "ai") {
-          el.innerHTML = '<span class="ai-tag">ANALYSTE WARITRACK</span>' + text;
-        } else {
-          el.textContent = text;
+      const THREAD_COLORS = {
+        lome: "#fb7185",
+        cotonou: "#34d399",
+        abidjan: "#fbbf24",
+        ouaga: "#a78bfa",
+      };
+      const THREAD_PALETTE = ["#fb7185", "#34d399", "#fbbf24", "#a78bfa", "#60a5fa", "#f472b6"];
+      const aiThreads = {};
+      const aiPending = {};
+
+      function colorForZone(zone) {
+        if (THREAD_COLORS[zone.id]) return THREAD_COLORS[zone.id];
+        let h = 0;
+        for (const c of String(zone.id + zone.name)) h = (h * 31 + c.charCodeAt(0)) | 0;
+        return THREAD_PALETTE[Math.abs(h) % THREAD_PALETTE.length];
+      }
+
+      function getThread(zone) {
+        if (!aiThreads[zone.id]) {
+          aiThreads[zone.id] = [{ role: "ai", text: aiSummary(zone) }];
         }
-        thread.appendChild(el);
+        return aiThreads[zone.id];
+      }
+
+      function zonePayload(zone) {
+        return {
+          id: zone.id,
+          name: zone.name,
+          country: zone.country,
+          team: zone.team,
+          couriers: zone.couriers,
+          status: zone.status,
+          flow: zone.flow,
+          delivered: zone.delivered,
+          cancelled: zone.cancelled,
+          failed: zone.failed,
+          cash: zone.cash,
+          hotspots: zone.hotspots,
+          neighborhoods: zone.neighborhoods,
+          cause: zone.cause,
+          action: zone.action,
+          topReason: zone.topReason,
+        };
+      }
+
+      function renderThreadList() {
+        const list = $("ai-thread-list");
+        if (!list) return;
+        list.innerHTML = zones
+          .map((z) => {
+            const color = colorForZone(z);
+            const active = z.id === state.aiZone;
+            return `<button class="ai-thread-item ${active ? "active" : ""}" data-ai-zone="${z.id}" style="--thread-color:${color}">
+              <span class="ai-thread-dot"></span>
+              <span class="ai-thread-item-body"><b>${z.name}</b><span>${z.country} · ${z.flow} colis · ${z.failed} rejets</span></span>
+            </button>`;
+          })
+          .join("");
+        list.querySelectorAll("[data-ai-zone]").forEach((el) => {
+          el.addEventListener("click", () => openAI(el.dataset.aiZone));
+        });
+      }
+
+      function renderThread(zone) {
+        const thread = $("ai-thread");
+        if (!thread) return;
+        const escape = (value) =>
+          String(value)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+        const messages = getThread(zone);
+        thread.innerHTML = messages
+          .map((m) =>
+            m.role === "ai"
+              ? `<div class="ai-msg ai"><span class="ai-tag">ANALYSTE WARITRACK</span>${escape(m.text)}</div>`
+              : `<div class="ai-msg user">${escape(m.text)}</div>`
+          )
+          .join("");
         thread.scrollTop = thread.scrollHeight;
       }
-      function openAI(zoneId) {
-        const zone = zones.find((z) => z.id === zoneId) || zones[0];
-        if (!zone) return;
-        state.aiZone = zone.id;
+
+      function applyThreadChrome(zone) {
+        const color = colorForZone(zone);
         $("ai-title").textContent = `${zone.country} · ${zone.name}`;
         $("ai-ctx-flow").textContent = zone.flow;
         $("ai-ctx-failed").textContent = zone.failed;
         $("ai-ctx-rate").textContent = rate(zone) + "%";
         $("ai-zone-select").value = zone.id;
-        const thread = $("ai-thread");
-        thread.innerHTML = "";
-        appendAiMessage("ai", aiSummary(zone));
-        $("ai-drawer").classList.add("open");
-        $("ai-backdrop").classList.add("open");
-        $("ai-drawer").setAttribute("aria-hidden", "false");
+        const dot = $("ai-thread-dot");
+        if (dot) {
+          dot.style.background = color;
+          dot.style.boxShadow = `0 0 10px ${color}`;
+        }
+        const bar = $("ai-thread-bar");
+        if (bar) {
+          bar.style.borderLeftColor = color;
+          bar.style.background = `${color}12`;
+        }
+        const conversation = $("ai-conversation");
+        if (conversation) conversation.style.borderColor = color;
+      }
+
+      function appendAiMessage(zoneId, role, text) {
+        const zone = zones.find((z) => z.id === zoneId) || zones.find((z) => z.id === state.aiZone);
+        if (!zone) return;
+        getThread(zone);
+        aiThreads[zone.id].push({ role, text });
+        if (state.aiZone === zone.id) renderThread(zone);
+        renderThreadList();
+      }
+      function openAI(zoneId) {
+        const zone = zones.find((z) => z.id === zoneId) || zones[0];
+        if (!zone) return;
+        state.aiZone = zone.id;
+        getThread(zone);
+        $("ai-workspace").classList.add("open");
+        $("ai-workspace").setAttribute("aria-hidden", "false");
+        applyThreadChrome(zone);
+        renderThreadList();
+        renderThread(zone);
         $("ai-input").focus();
       }
       function closeAI() {
-        $("ai-drawer").classList.remove("open");
-        $("ai-backdrop").classList.remove("open");
-        $("ai-drawer").setAttribute("aria-hidden", "true");
+        $("ai-workspace").classList.remove("open");
+        $("ai-workspace").setAttribute("aria-hidden", "true");
       }
       function sendAI() {
         const input = $("ai-input");
         const text = input.value.trim();
         if (!text) return;
         const zone = zones.find((z) => z.id === state.aiZone) || zones[0];
-        appendAiMessage("user", text);
+        if (!zone) return;
+        appendAiMessage(zone.id, "user", text);
         input.value = "";
         if (EMBEDDED) {
-          window.parent.postMessage({ type: "WARITRACK_AI_ASK", zoneId: zone.id, question: text }, "*");
-          if (window.__zoneAiTimer) clearTimeout(window.__zoneAiTimer);
-          window.__zoneAiTimer = setTimeout(() => {
-            appendAiMessage("ai", aiReply(zone, text));
-            window.__zoneAiTimer = null;
+          window.parent.postMessage(
+            {
+              type: "WARITRACK_AI_ASK",
+              zoneId: zone.id,
+              zone: zonePayload(zone),
+              question: text,
+            },
+            "*"
+          );
+          if (aiPending[zone.id]) clearTimeout(aiPending[zone.id]);
+          aiPending[zone.id] = setTimeout(() => {
+            appendAiMessage(zone.id, "ai", aiReply(zone, text));
+            delete aiPending[zone.id];
           }, 6000);
         } else {
-          setTimeout(() => appendAiMessage("ai", aiReply(zone, text)), 450);
+          setTimeout(() => appendAiMessage(zone.id, "ai", aiReply(zone, text)), 450);
         }
       }
       function injectPlan() {
@@ -1911,7 +2130,7 @@
       $("theme-toggle").addEventListener("click", () => applyTheme(state.theme === "light" ? "dark" : "light"));
       $("ai-open").addEventListener("click", () => openAI(state.aiZone || zones[0].id));
       $("ai-close").addEventListener("click", closeAI);
-      $("ai-backdrop").addEventListener("click", closeAI);
+      $("ai-workspace-back").addEventListener("click", closeAI);
       $("ai-send").addEventListener("click", sendAI);
       $("ai-input").addEventListener("keydown", (event) => {
         if (event.key === "Enter") sendAI();
@@ -2344,11 +2563,12 @@
       window.addEventListener("message", (event) => {
         const data = event.data || {};
         if (data.type === "WARITRACK_AI_ANSWER" && data.text) {
-          if (window.__zoneAiTimer) {
-            clearTimeout(window.__zoneAiTimer);
-            window.__zoneAiTimer = null;
+          const zoneId = data.zoneId || state.aiZone;
+          if (zoneId && aiPending[zoneId]) {
+            clearTimeout(aiPending[zoneId]);
+            delete aiPending[zoneId];
           }
-          appendAiMessage("ai", data.text);
+          appendAiMessage(zoneId, "ai", data.text);
         }
         if (data.type === "WARITRACK_THEME" && (data.theme === "light" || data.theme === "dark")) {
           applyTheme(data.theme, true);

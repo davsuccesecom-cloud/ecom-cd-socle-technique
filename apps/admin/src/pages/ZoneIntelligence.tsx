@@ -294,19 +294,38 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
 function fallbackAnalysis(zone: ZoneData, question: string) {
   const q = question.toLowerCase();
   const rate = Math.round((zone.delivered / Math.max(1, zone.flow)) * 100);
-  const top = zone.hotspots[0];
+  const top = zone.hotspots?.[0] || {
+    label: zone.name,
+    failures: zone.failed,
+    total: zone.flow,
+  };
+  if (/motif|rejet|pourquoi|cause/i.test(q)) {
+    return `Le motif dominant sur ${zone.name} est : ${zone.topReason || zone.cause}. Le point critique est ${top.label} (${top.failures}/${top.total}).\n\nCroise ce motif avec les notes de livraison, le créneau et le livreur affecté. Si le motif est “client injoignable”, le problème est souvent un créneau ou un numéro mal saisi. Si c'est “adresse”, c'est un repère GPS ou une qualité d'adresse.`;
+  }
   if (/adresse|gps|repère|repere/i.test(q)) {
     return `Les rejets de ${zone.name} se concentrent sur ${top.label} (${top.failures}/${top.total}). La cause la plus probable est l'adresse : repère incomplet ou point GPS absent.\n\nPlan : appel de confirmation avant expédition, repère GPS obligatoire, puis contrôle des 10 derniers motifs de rejet.`;
+  }
+  if (/rapid|délai|delai|temps|vitesse/i.test(q)) {
+    return `Le taux de livraison de ${zone.name} est de ${rate} %. La rapidité ne se lit pas seulement au taux : il faut comparer le délai entre l'assignation et la livraison, puis entre la commande et le premier appel. Si les rejets montent sur les colis traités rapidement, le problème est probablement un manque de confirmation ou une adresse non vérifiée. Si les rejets montent sur les colis lents, c'est plutôt la couverture livreur ou le créneau.`;
   }
   if (/livreur|couverture|charge/i.test(q)) {
     const perCourier = Math.round(zone.flow / Math.max(1, zone.couriers));
     return `${zone.name} traite ${zone.flow} colis pour ${zone.couriers} livreurs, soit ${perCourier} colis par livreur. ${perCourier > 20 ? "La charge est élevée : un renfort sur le créneau de pointe est justifié." : "La charge moyenne est contenue, mais probablement inégale selon les cellules."}`;
   }
-  if (/créneau|creneau|heure/i.test(q)) {
+  if (/closer|closeuse|conseiller/i.test(q)) {
+    return `Côté closing sur ${zone.name}, le sujet n'est pas seulement le volume : il faut regarder les motifs de rejet par closeuse et par créneau. Si une closeuse confirme puis que le colis est rejeté sur le terrain, le problème est plutôt l'adresse ou la promesse de livraison. Si les rejets arrivent avant l'assignation, c'est la qualification du client qui est en cause.`;
+  }
+  if (/créneau|creneau|heure|moment/i.test(q)) {
     return `Compare les rejets par créneau sur ${zone.name}. Si la densité monte sur 15h–18h, décale la promesse de livraison ou ajoute un livreur sur ce créneau.`;
   }
   if (/campagne|flux|coup/i.test(q)) {
     return `Le flux de ${zone.name} est ${zone.status === "cut" ? "coupé" : "actif"}. Réactive par vagues de 20 colis en surveillant ${top.label}.`;
+  }
+  if (/cash|argent|encaiss/i.test(q)) {
+    return `Le cash en circulation sur ${zone.name} est d'environ ${Math.round(zone.cash / 1000)}k. Le risque principal n'est pas le montant, mais l'écart entre les colis livrés, les annulations et les versements.`;
+  }
+  if (/solution|plan|améliorer|ameliorer|corriger|action/i.test(q)) {
+    return `Plan d'action pour ${zone.name} :\n1. ${zone.action}\n2. Contrôler les repères GPS et les notes des cellules rouges.\n3. Suivre le taux de rejet sur 7 jours.\n4. Réaffecter un livreur si la densité de rejet reste supérieure à 20 %.\n5. Revalider les adresses des clients avant la prochaine vague.`;
   }
   return `${zone.name} : ${zone.flow} colis, ${zone.delivered} livrés, ${zone.failed} rejets (${rate}% de taux). Point critique : ${top.label} (${top.failures}/${top.total}). ${zone.cause}\n\nAction recommandée : ${zone.action}`;
 }
@@ -359,10 +378,12 @@ export default function ZoneIntelligence({
       if (event.source !== iframeRef.current?.contentWindow) return;
       const data = event.data;
       if (!data || data.type !== "WARITRACK_AI_ASK") return;
-      const zone = zones.find((z) => z.id === data.zoneId);
+      const zone =
+        (data.zone as ZoneData | undefined) ||
+        zones.find((z) => z.id === data.zoneId);
       const post = (text: string) => {
         iframeRef.current?.contentWindow?.postMessage(
-          { type: "WARITRACK_AI_ANSWER", text },
+          { type: "WARITRACK_AI_ANSWER", zoneId: data.zoneId, text },
           window.location.origin
         );
       };
@@ -370,13 +391,15 @@ export default function ZoneIntelligence({
         post("Zone introuvable.");
         return;
       }
+      const hotspots = Array.isArray(zone.hotspots) ? zone.hotspots : [];
 
       const context = [
         `Zone : ${zone.name} (${zone.country})`,
         `Équipe : ${zone.team} · ${zone.couriers} livreurs`,
         `Colis : ${zone.flow} · livrés : ${zone.delivered} · rejets : ${zone.failed} · annulés : ${zone.cancelled}`,
         `Cash : ${zone.cash}`,
-        `Points chauds : ${zone.hotspots.map((h) => `${h.label} ${h.failures}/${h.total}`).join(" · ")}`,
+        `Points chauds : ${hotspots.map((h) => `${h.label} ${h.failures}/${h.total}`).join(" · ") || "non disponibles"}`,
+        `Motif dominant : ${zone.topReason || "non renseigné"}`,
         `Cause probable : ${zone.cause}`,
         `Action recommandée : ${zone.action}`,
       ].join("\n");
