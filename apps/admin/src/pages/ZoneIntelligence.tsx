@@ -57,6 +57,7 @@ interface ZoneData {
   cause: string;
   action: string;
   topReason?: string;
+  neighborhoods?: Array<{ name: string; lat: number; lng: number }>;
   treatment?: TreatmentPoint[];
   clusters?: ZoneCluster[];
 }
@@ -271,6 +272,7 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
       cause,
       action,
       topReason: topReason || undefined,
+      neighborhoods: hotspots.map((h) => ({ name: h.label, lat: h.lat, lng: h.lng })),
       treatment: g.treatment,
       clusters: cities
         .filter((c: any) => c.coordCount > 0)

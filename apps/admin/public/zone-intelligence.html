@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>WariTrack — Live Zones · Flux / Traitement / Analyse</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
   <style>
     :root {
       color-scheme: dark;
@@ -508,6 +509,33 @@
     .map-modal-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .map-modal-body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 310px; min-height: 0; }
     #map-modal-map { height: 100%; min-height: 420px; background: #070c17; }
+    .maplibregl-map { font-family: inherit; }
+    .maplibregl-ctrl-attrib { display: none; }
+    .maplibregl-ctrl-group { background: rgba(11,18,32,.92); border: 1px solid var(--line); }
+    .maplibregl-ctrl-group button { filter: invert(0); }
+    .maplibregl-popup-content {
+      background: var(--ink-2); color: #e9efff; border: 1px solid var(--line);
+      border-radius: 9px; padding: 8px 10px; font-size: 10.5px; line-height: 1.5;
+      box-shadow: 0 18px 50px rgba(0,0,0,.5);
+    }
+    .maplibregl-popup-tip { border-top-color: var(--ink-2); }
+    .maplibregl-popup-close-button { color: #8ea2c7; }
+    .maplibre-hotspot { display: flex; align-items: center; gap: 5px; }
+    .maplibre-hotspot .dot { width: 8px; height: 8px; border-radius: 99px; background: #fb7185; box-shadow: 0 0 10px rgba(251,113,133,.85); }
+    .maplibre-hotspot .label {
+      padding: 3px 6px; border-radius: 6px; white-space: nowrap;
+      background: rgba(5,8,18,.92); border: 1px solid rgba(251,113,133,.45);
+      color: #fecdd3; font-size: 8.5px; font-weight: 700;
+    }
+    .maplibre-hub { position: relative; width: 10px; height: 10px; }
+    .maplibre-hub .dot { position: absolute; inset: 0; border-radius: 99px; background: #a5b4fc; box-shadow: 0 0 12px rgba(109,124,255,.9); }
+    .maplibre-hub .ring { position: absolute; inset: -7px; border-radius: 99px; border: 1px solid rgba(109,124,255,.5); animation: hub 2.4s infinite; }
+    html[data-theme="light"] .maplibregl-popup-content { background: #ffffff; color: #0f172a; border-color: #dce3ee; }
+    html[data-theme="light"] .maplibregl-popup-tip { border-top-color: #ffffff; }
+    html[data-theme="light"] .maplibregl-ctrl-group { background: #ffffff; border-color: #dce3ee; }
+    html[data-theme="light"] .maplibregl-ctrl-group button { filter: invert(1); }
+    html[data-theme="light"] .maplibre-hotspot .label { background: #ffffff; color: #9f1d35; border-color: #f4c2cb; }
+    html[data-theme="light"] .maplibre-hotspot .dot { background: #e11d48; }
     .map-modal-side { border-left: 1px solid var(--line); padding: 13px; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; }
     .map-modal-side .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
     .map-modal-side .zone-diagnostic { margin: 0; }
@@ -740,6 +768,7 @@
   <div class="toast" id="toast"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/d3-delaunay@6.0.4/dist/d3-delaunay.min.js"></script>
   <script src="https://unpkg.com/polygon-clipping@0.15.7/dist/polygon-clipping.umd.js"></script>
   <script>
@@ -775,7 +804,8 @@
           "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
       };
       let modalMap = null;
-      let modalTileLayer = null;
+      let modalPopup = null;
+      let modalMarkers = [];
       let modalZone = null;
       let modalBasemap = "dark";
 
@@ -802,6 +832,16 @@
           hotspots: [
             { lat: 6.215, lng: 1.28, label: "Agoè Nord", failures: 12, total: 29, cause: "Adresse imprécise" },
             { lat: 6.125, lng: 1.22, label: "Bè Marché", failures: 6, total: 18, cause: "Créneau saturé" },
+          ],
+          neighborhoods: [
+            { name: "Bè", lat: 6.125, lng: 1.22 },
+            { name: "Agoè Nord", lat: 6.215, lng: 1.28 },
+            { name: "Agoè Sud", lat: 6.18, lng: 1.25 },
+            { name: "Tokoin", lat: 6.15, lng: 1.22 },
+            { name: "Adidogomé", lat: 6.18, lng: 1.18 },
+            { name: "Baguida", lat: 6.08, lng: 1.32 },
+            { name: "Aflao", lat: 6.10, lng: 1.19 },
+            { name: "Lomé Centre", lat: 6.13, lng: 1.22 },
           ],
           cause: "Adresse imprécise sur Agoè Nord (12/29 échecs).",
           action: "Appel de confirmation avant expédition + repère GPS obligatoire.",
@@ -832,6 +872,16 @@
             { lat: 6.52, lng: 2.62, label: "Porto-Novo Nord", failures: 14, total: 31, cause: "Campagne coupée" },
             { lat: 6.36, lng: 2.44, label: "Akpakpa", failures: 9, total: 22, cause: "Client injoignable" },
           ],
+          neighborhoods: [
+            { name: "Akpakpa", lat: 6.36, lng: 2.44 },
+            { name: "Cotonou Centre", lat: 6.36, lng: 2.42 },
+            { name: "Porto-Novo Nord", lat: 6.52, lng: 2.62 },
+            { name: "Porto-Novo Sud", lat: 6.48, lng: 2.62 },
+            { name: "Sèmè-Podji", lat: 6.36, lng: 2.58 },
+            { name: "Agblangandan", lat: 6.36, lng: 2.52 },
+            { name: "Dantokpa", lat: 6.37, lng: 2.43 },
+            { name: "Zogbo", lat: 6.40, lng: 2.40 },
+          ],
           cause: "Flux coupé. Porto-Novo Nord concentre 14/31 échecs.",
           action: "Vérifier les adresses puis réactiver par vagues de 20 colis.",
         },
@@ -857,6 +907,16 @@
           hotspots: [
             { lat: 5.34, lng: -4.08, label: "Yopougon Ouest", failures: 15, total: 34, cause: "Zone enclavée" },
           ],
+          neighborhoods: [
+            { name: "Cocody", lat: 5.35, lng: -3.99 },
+            { name: "Yopougon Ouest", lat: 5.34, lng: -4.08 },
+            { name: "Yopougon Est", lat: 5.36, lng: -4.05 },
+            { name: "Adjamé", lat: 5.36, lng: -4.02 },
+            { name: "Plateau", lat: 5.32, lng: -4.02 },
+            { name: "Abobo", lat: 5.42, lng: -4.02 },
+            { name: "Treichville", lat: 5.30, lng: -4.01 },
+            { name: "Marcory", lat: 5.30, lng: -3.99 },
+          ],
           cause: "Zone enclavée à Yopougon Ouest (15/34 échecs).",
           action: "Point de regroupement + livreur dédié sur la zone.",
         },
@@ -881,6 +941,16 @@
           cellBoost: 0,
           hotspots: [
             { lat: 12.40, lng: -1.50, label: "Tanghin", failures: 8, total: 19, cause: "Faible couverture" },
+          ],
+          neighborhoods: [
+            { name: "Tanghin", lat: 12.40, lng: -1.50 },
+            { name: "Ouaga 2000", lat: 12.32, lng: -1.47 },
+            { name: "Gounghin", lat: 12.37, lng: -1.53 },
+            { name: "Karpala", lat: 12.35, lng: -1.45 },
+            { name: "Dassasgho", lat: 12.35, lng: -1.50 },
+            { name: "Somgandé", lat: 12.40, lng: -1.47 },
+            { name: "Pissy", lat: 12.34, lng: -1.57 },
+            { name: "Kossodo", lat: 12.42, lng: -1.47 },
           ],
           cause: "Faible couverture livreur à Tanghin (8/19 échecs).",
           action: "Ajouter un livreur sur le créneau 15h–18h.",
@@ -908,6 +978,25 @@
       zones.sort((a, b) => (zoneOrder[a.id] ?? 99) - (zoneOrder[b.id] ?? 99) || b.flow - a.flow);
 
       const rate = (z) => Math.round((z.delivered / Math.max(1, z.flow)) * 100);
+      function cellName(zone, center) {
+        const list =
+          Array.isArray(zone.neighborhoods) && zone.neighborhoods.length
+            ? zone.neighborhoods
+            : Array.isArray(zone.hotspots)
+              ? zone.hotspots.map((h) => ({ name: h.label, lat: h.lat, lng: h.lng }))
+              : [];
+        if (!list.length) return zone.name;
+        let best = list[0];
+        let bestD = Infinity;
+        for (const n of list) {
+          const d = (n.lat - center[0]) ** 2 + (n.lng - center[1]) ** 2;
+          if (d < bestD) {
+            bestD = d;
+            best = n;
+          }
+        }
+        return best.name;
+      }
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
       function mulberry32(a) {
@@ -1034,6 +1123,20 @@
         return inside;
       }
 
+      function pointInLatLngRing(lat, lng, ring) {
+        let inside = false;
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const xi = ring[i][1];
+          const yi = ring[i][0];
+          const xj = ring[j][1];
+          const yj = ring[j][0];
+          const intersect =
+            yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi;
+          if (intersect) inside = !inside;
+        }
+        return inside;
+      }
+
       function bboxOf(ring) {
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
         ring.forEach(([x, y]) => {
@@ -1144,6 +1247,26 @@
             });
           });
         });
+
+        // Analyse réelle : rattache les points de traitement aux cellules.
+        if (Array.isArray(zone.treatment) && zone.treatment.length) {
+          cells.forEach((c) => {
+            if (c.hot) return;
+            c.orders = 0;
+            c.delivered = 0;
+            c.rejected = 0;
+            c.kind = "ok";
+          });
+          zone.treatment.forEach((p) => {
+            const cell = cells.find((c) => pointInLatLngRing(p.lat, p.lng, c.ring));
+            if (!cell) return;
+            cell.orders += 1;
+            if (p.status === "delivered") cell.delivered += 1;
+            if (p.status === "rejected" || p.status === "cancelled") cell.rejected += 1;
+            const r = cell.rejected / Math.max(1, cell.orders);
+            cell.kind = r > 0.42 ? "bad" : r > 0.2 ? "warn" : "ok";
+          });
+        }
 
         // Rattache chaque point chaud à la cellule qui le contient.
         zone.hotspots.forEach((h) => {
@@ -1355,11 +1478,12 @@
 
         cells.forEach((cell) => {
           const style = cellStyle(zone, cell);
+          const name = cellName(zone, cell.center);
           const polygon = L.polygon(cell.ring, style).addTo(map);
           polygon.bindTooltip(
             cell.hot
-              ? `<b>${cell.hotspot.label}</b><br>${cell.hotspot.failures} rejets / ${cell.hotspot.total} colis`
-              : `${cell.orders} colis · ${cell.rejected} rejet(s) · ${cell.delivered} livrée(s)`,
+              ? `<b>${name}</b><br>${cell.hotspot.label} · ${cell.hotspot.failures} rejets / ${cell.hotspot.total} colis`
+              : `<b>${name}</b><br>${cell.orders} colis · ${cell.rejected} rejet(s) · ${cell.delivered} livrée(s)`,
             { sticky: true, className: "zone-tip", direction: "top" }
           );
           if (cell.hot) polygon.bringToFront();
@@ -1792,7 +1916,27 @@
       $("ai-input").addEventListener("keydown", (event) => {
         if (event.key === "Enter") sendAI();
       });
-      // ---------- Carte agrandie ----------
+      // ---------- Carte agrandie (OpenFreeMap + MapLibre) ----------
+      const MODAL_STYLES = {
+        dark: "https://tiles.openfreemap.org/styles/dark",
+        light: "https://tiles.openfreemap.org/styles/liberty",
+        satellite: {
+          version: 8,
+          glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+          sources: {
+            sat: {
+              type: "raster",
+              tiles: [
+                "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+              ],
+              tileSize: 256,
+              attribution: "Esri",
+            },
+          },
+          layers: [{ id: "sat", type: "raster", source: "sat" }],
+        },
+      };
+
       function closeMapModal() {
         $("map-modal").classList.remove("open");
         $("map-modal").setAttribute("aria-hidden", "true");
@@ -1800,75 +1944,184 @@
           modalMap.remove();
           modalMap = null;
         }
-        modalTileLayer = null;
+        modalPopup = null;
+        modalMarkers = [];
         modalZone = null;
       }
 
-      function paintModalLayers(zone) {
-        if (!modalMap) return;
+      function clearModalMarkers() {
+        modalMarkers.forEach((m) => m.remove());
+        modalMarkers = [];
+      }
 
-        L.polygon(zone.ring.map(([lng, lat]) => [lat, lng]), {
-          color: "rgba(109,124,255,.85)",
-          weight: 1.6,
-          fill: false,
-          dashArray: "6 6",
-          interactive: false,
-        }).addTo(modalMap);
+      function removeModalLayers() {
+        if (!modalMap) return;
+        ["zone-cells-label", "zone-cells-line", "zone-cells-fill", "zone-flows", "zone-treatment"].forEach((id) => {
+          if (modalMap.getLayer(id)) modalMap.removeLayer(id);
+        });
+        ["zone-cells", "zone-flows", "zone-treatment"].forEach((id) => {
+          if (modalMap.getSource(id)) modalMap.removeSource(id);
+        });
+      }
+
+      function mapLibreAddLayers(zone) {
+        if (!modalMap || !zone) return;
+        modalMap.off("mousemove", "zone-cells-fill");
+        modalMap.off("mouseleave", "zone-cells-fill");
+        modalMap.off("click", "zone-cells-fill");
+        modalMap.off("click", "zone-treatment");
+        removeModalLayers();
+        clearModalMarkers();
 
         const built = buildCells(zone);
         const cells = built.cells;
+        const labelLight =
+          state.theme === "light" || modalBasemap === "light" || modalBasemap === "satellite";
 
-        cells.forEach((cell) => {
-          const style = cellStyle(zone, cell);
-          const polygon = L.polygon(cell.ring, {
-            ...style,
-            weight: Math.max(1, style.weight * 1.2),
-          }).addTo(modalMap);
-          polygon.bindTooltip(
-            cell.hot
-              ? `<b>${cell.hotspot.label}</b><br>${cell.hotspot.failures} rejets / ${cell.hotspot.total} colis`
-              : `${cell.orders} colis · ${cell.rejected} rejet(s) · ${cell.delivered} livrée(s)`,
-            { sticky: true, className: "zone-tip", direction: "top" }
-          );
-          if (cell.hot) polygon.bringToFront();
+        const hoods =
+          Array.isArray(zone.neighborhoods) && zone.neighborhoods.length
+            ? zone.neighborhoods
+            : Array.isArray(zone.hotspots)
+              ? zone.hotspots.map((h) => ({ name: h.label, lat: h.lat, lng: h.lng }))
+              : [];
+        const labelIndexes = new Set();
+        if (hoods.length) {
+          const bestByHood = new Map();
+          cells.forEach((cell, idx) => {
+            let best = null;
+            let bestD = Infinity;
+            for (const h of hoods) {
+              const d = (h.lat - cell.center[0]) ** 2 + (h.lng - cell.center[1]) ** 2;
+              if (d < bestD) {
+                bestD = d;
+                best = h;
+              }
+            }
+            if (best) {
+              const prev = bestByHood.get(best.name);
+              if (!prev || bestD < prev.d) bestByHood.set(best.name, { idx, d: bestD });
+            }
+          });
+          bestByHood.forEach((v) => labelIndexes.add(v.idx));
+        }
+
+        const features = cells.map((cell, idx) => {
+          const name = cellName(zone, cell.center);
+          const rejectRate = cell.rejected / Math.max(1, cell.orders);
+          const deliveryRate = cell.delivered / Math.max(1, cell.orders);
+          const rate = Math.round(deliveryRate * 100);
+          let color = "#34d399";
+          let opacity = 0.12;
+          if (state.mode === "analyse") {
+            if (cell.hot || rejectRate > 0.35) {
+              color = "#fb7185";
+              opacity = 0.4;
+            } else if (rejectRate > 0.2) {
+              color = "#fbbf24";
+              opacity = 0.28;
+            } else {
+              color = "#34d399";
+              opacity = 0.2;
+            }
+          } else if (cell.hot) {
+            color = "#fb7185";
+            opacity = 0.32;
+          }
+          const ring = cell.ring.map(([lat, lng]) => [lng, lat]);
+          if (
+            ring.length &&
+            (ring[0][0] !== ring[ring.length - 1][0] ||
+              ring[0][1] !== ring[ring.length - 1][1])
+          ) {
+            ring.push(ring[0]);
+          }
+          return {
+            type: "Feature",
+            properties: {
+              name,
+              label: labelIndexes.has(idx) ? name : "",
+              orders: cell.orders,
+              rejected: cell.rejected,
+              delivered: cell.delivered,
+              rate,
+              hot: cell.hot ? 1 : 0,
+              color,
+              opacity,
+            },
+            geometry: { type: "Polygon", coordinates: [ring] },
+          };
         });
 
-        const hubIcon = L.divIcon({
-          className: "",
-          iconSize: [0, 0],
-          html: '<div class="hub-marker"><span class="ring"></span><span class="dot"></span></div>',
+        modalMap.addSource("zone-cells", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features },
         });
-        L.marker([zone.lat, zone.lng], { icon: hubIcon, zIndexOffset: 900, interactive: false }).addTo(modalMap);
+        modalMap.addLayer({
+          id: "zone-cells-fill",
+          type: "fill",
+          source: "zone-cells",
+          paint: { "fill-color": ["get", "color"], "fill-opacity": ["get", "opacity"] },
+        });
+        modalMap.addLayer({
+          id: "zone-cells-line",
+          type: "line",
+          source: "zone-cells",
+          paint: {
+            "line-color": [
+              "case",
+              ["==", ["get", "hot"], 1],
+              "#fb7185",
+              "rgba(148,163,184,.45)",
+            ],
+            "line-width": ["case", ["==", ["get", "hot"], 1], 1.6, 0.6],
+          },
+        });
+        modalMap.addLayer({
+          id: "zone-cells-label",
+          type: "symbol",
+          source: "zone-cells",
+          layout: {
+            "text-field": ["get", "label"],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 10, 9, 14, 11],
+            "text-allow-overlap": true,
+            "text-ignore-placement": true,
+          },
+          paint: {
+            "text-color": labelLight ? "#0f172a" : "#f8fafc",
+            "text-halo-color": labelLight ? "#ffffff" : "#0b1220",
+            "text-halo-width": 1.6,
+          },
+        });
 
         if (state.mode !== "analyse" && zone.status !== "cut") {
           const targets =
             Array.isArray(zone.clusters) && zone.clusters.length
-              ? zone.clusters.slice(0, 12).map((c) => ({ center: [c.lat, c.lng] }))
+              ? zone.clusters.slice(0, 12).map((c) => [c.lng, c.lat])
               : cells
                   .filter((c) => !c.hot)
                   .sort((a, b) => b.orders - a.orders)
                   .slice(0, 12)
-                  .map((c) => ({ center: c.center }));
-          targets.forEach((target, i) => {
-            const type = i % 4 === 3 ? "reroute" : "delivery";
-            L.polyline([[zone.lat, zone.lng], target.center], {
-              color: type === "reroute" ? "#fbbf24" : "#34d399",
-              weight: type === "reroute" ? 1.4 : 1.1,
-              opacity: 0.55,
-              dashArray: "5 7",
-              className: "flow-line " + type,
-              interactive: false,
-            }).addTo(modalMap);
+                  .map((c) => [c.center[1], c.center[0]]);
+          const flowFeatures = targets.map((t, i) => ({
+            type: "Feature",
+            properties: { color: i % 4 === 3 ? "#fbbf24" : "#34d399" },
+            geometry: { type: "LineString", coordinates: [[zone.lng, zone.lat], t] },
+          }));
+          modalMap.addSource("zone-flows", {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: flowFeatures },
           });
-          zone.hotspots.forEach((h) => {
-            L.polyline([[h.lat, h.lng], [zone.lat, zone.lng]], {
-              color: "#fb7185",
-              weight: 1.6,
-              opacity: 0.85,
-              dashArray: "4 5",
-              className: "flow-line cancel",
-              interactive: false,
-            }).addTo(modalMap);
+          modalMap.addLayer({
+            id: "zone-flows",
+            type: "line",
+            source: "zone-flows",
+            paint: {
+              "line-color": ["get", "color"],
+              "line-width": 1.2,
+              "line-opacity": 0.6,
+              "line-dasharray": [3, 4],
+            },
           });
         }
 
@@ -1876,51 +2129,127 @@
           state.mode === "traitement"
             ? built.treatment
             : state.mode === "analyse"
-              ? built.treatment.filter((p) => p.status === "cancelled" || p.status === "rejected")
+              ? built.treatment.filter(
+                  (p) => p.status === "cancelled" || p.status === "rejected"
+                )
               : [];
-        pointsToShow.forEach((p) => {
-          const marker = L.circleMarker([p.lat, p.lng], {
-            radius: p.status === "cancelled" ? 5 : 4,
-            className: "treatment-point " + p.status,
-            weight: 1.2,
-            fillOpacity: 1,
-          }).addTo(modalMap);
-          marker.bindTooltip(
-            `<b>#${p.orderId}</b> · ${
-              p.status === "delivered"
-                ? "Livrée"
-                : p.status === "cancelled"
-                  ? "Annulée"
-                  : p.status === "rejected"
-                    ? "Rejetée"
-                    : "En cours"
-            }`,
-            { direction: "top", className: "zone-tip" }
+        if (pointsToShow.length) {
+          const pointFeatures = pointsToShow.map((p) => ({
+            type: "Feature",
+            properties: { status: p.status, orderId: p.orderId },
+            geometry: { type: "Point", coordinates: [p.lng, p.lat] },
+          }));
+          modalMap.addSource("zone-treatment", {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: pointFeatures },
+          });
+          modalMap.addLayer({
+            id: "zone-treatment",
+            type: "circle",
+            source: "zone-treatment",
+            paint: {
+              "circle-color": [
+                "match",
+                ["get", "status"],
+                "delivered",
+                "#34d399",
+                "cancelled",
+                "#fb7185",
+                "rejected",
+                "#fbbf24",
+                "inprogress",
+                "#22d3ee",
+                "#94a3b8",
+              ],
+              "circle-radius": 5,
+              "circle-stroke-width": 1,
+              "circle-stroke-color": "#ffffff",
+            },
+          });
+        }
+
+        const hubEl = document.createElement("div");
+        hubEl.className = "maplibre-hub";
+        hubEl.innerHTML = '<span class="ring"></span><span class="dot"></span>';
+        modalMarkers.push(
+          new maplibregl.Marker({ element: hubEl, anchor: "center" })
+            .setLngLat([zone.lng, zone.lat])
+            .addTo(modalMap)
+        );
+
+        zone.hotspots.forEach((h) => {
+          const el = document.createElement("div");
+          el.className = "maplibre-hotspot";
+          el.innerHTML =
+            '<span class="dot"></span><span class="label">' +
+            h.label +
+            " · " +
+            h.failures +
+            " rejets</span>";
+          modalMarkers.push(
+            new maplibregl.Marker({
+              element: el,
+              anchor: h.lng > zone.lng + 0.1 ? "right" : "left",
+            })
+              .setLngLat([h.lng, h.lat])
+              .addTo(modalMap)
           );
         });
 
-        zone.hotspots.forEach((h) => {
-          const labelLeft = h.lng > zone.lng + 0.1;
-          const icon = L.divIcon({
-            className: "",
-            iconSize: [0, 0],
-            html:
-              '<div class="hotspot ' +
-              (labelLeft ? "label-left" : "") +
-              '"><span class="pulse"></span><span class="dot"></span>' +
-              '<span class="label">' +
-              h.label +
-              " · " +
-              h.failures +
-              " rejets</span></div>",
-          });
-          L.marker([h.lat, h.lng], { icon, zIndexOffset: 1000, interactive: false }).addTo(modalMap);
+        modalMap.on("mousemove", "zone-cells-fill", (e) => {
+          const p = e.features && e.features[0] && e.features[0].properties;
+          if (!p) return;
+          modalMap.getCanvas().style.cursor = "pointer";
+          if (modalPopup) {
+            modalPopup
+              .setLngLat(e.lngLat)
+              .setHTML(
+                `<b>${p.name}</b><br>${p.orders} colis · ${p.rejected} rejets · ${p.rate}%`
+              )
+              .addTo(modalMap);
+          }
+        });
+        modalMap.on("mouseleave", "zone-cells-fill", () => {
+          modalMap.getCanvas().style.cursor = "";
+          if (modalPopup) modalPopup.remove();
+        });
+        modalMap.on("click", "zone-cells-fill", (e) => {
+          const p = e.features && e.features[0] && e.features[0].properties;
+          if (!p || !modalPopup) return;
+          modalPopup
+            .setLngLat(e.lngLat)
+            .setHTML(
+              `<b>${p.name}</b><br>${p.orders} colis<br>${p.delivered} livrées · ${p.rejected} rejets<br>Taux : ${p.rate}%`
+            )
+            .addTo(modalMap);
+        });
+        modalMap.on("click", "zone-treatment", (e) => {
+          const p = e.features && e.features[0] && e.features[0].properties;
+          if (!p || !modalPopup) return;
+          modalPopup
+            .setLngLat(e.lngLat)
+            .setHTML(
+              `<b>#${p.orderId}</b><br>${
+                p.status === "delivered"
+                  ? "Livrée"
+                  : p.status === "cancelled"
+                    ? "Annulée"
+                    : p.status === "rejected"
+                      ? "Rejetée"
+                      : "En cours"
+              }`
+            )
+            .addTo(modalMap);
         });
       }
 
       function openMapModal(zoneId) {
         const zone = zones.find((z) => z.id === zoneId);
         if (!zone || !zone.ring) return;
+        if (typeof maplibregl === "undefined") {
+          toast("Carte vectorielle indisponible. Vérifiez la connexion.");
+          return;
+        }
         modalZone = zone;
         $("map-modal-title").textContent = `${zone.country} · ${zone.name}`;
         const maxRate = rate(zone);
@@ -1967,19 +2296,28 @@
           modalMap.remove();
           modalMap = null;
         }
-        modalMap = L.map("map-modal-map", {
-          zoomControl: true,
+        modalMarkers = [];
+        modalMap = new maplibregl.Map({
+          container: "map-modal-map",
+          style: MODAL_STYLES[modalBasemap],
+          center: [zone.lng, zone.lat],
+          zoom: 12,
           attributionControl: false,
-          scrollWheelZoom: true,
-          doubleClickZoom: true,
-          minZoom: 5,
-          maxZoom: 18,
         });
-        modalMap.fitBounds(zone.ring.map(([lng, lat]) => [lat, lng]), { padding: [24, 24] });
-        modalTileLayer = L.tileLayer(BASEMAPS[modalBasemap] || DARK_TILES, { maxZoom: 19 }).addTo(modalMap);
-        modalTileLayer.bringToBack();
-        paintModalLayers(zone);
-        setTimeout(() => modalMap && modalMap.invalidateSize(), 160);
+        modalMap.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
+        modalMap.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
+        const lngs = zone.ring.map((p) => p[0]);
+        const lats = zone.ring.map((p) => p[1]);
+        modalMap.fitBounds(
+          [
+            [Math.min(...lngs), Math.min(...lats)],
+            [Math.max(...lngs), Math.max(...lats)],
+          ],
+          { padding: 40, duration: 0 }
+        );
+        modalPopup = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
+        modalMap.on("load", () => mapLibreAddLayers(zone));
+        setTimeout(() => modalMap && modalMap.resize(), 150);
       }
 
       $("map-modal-close").addEventListener("click", closeMapModal);
@@ -1989,10 +2327,12 @@
           document.querySelectorAll("[data-basemap]").forEach((b) => {
             b.classList.toggle("active", b === btn);
           });
-          if (!modalMap) return;
-          if (modalTileLayer) modalMap.removeLayer(modalTileLayer);
-          modalTileLayer = L.tileLayer(BASEMAPS[modalBasemap] || DARK_TILES, { maxZoom: 19 }).addTo(modalMap);
-          modalTileLayer.bringToBack();
+          if (!modalMap || !modalZone) return;
+          clearModalMarkers();
+          modalMap.setStyle(MODAL_STYLES[modalBasemap]);
+          modalMap.once("styledata", () => {
+            if (modalMap && modalZone) mapLibreAddLayers(modalZone);
+          });
         });
       });
       window.addEventListener("keydown", (event) => {
