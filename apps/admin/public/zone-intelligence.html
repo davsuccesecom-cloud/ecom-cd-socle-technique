@@ -1514,7 +1514,7 @@
                   ${state.mode === "analyse" ? '<span class="cc" style="border-color:rgba(251,113,133,.4);color:#fecdd3">ANALYSE</span>' : ""}
                   ${zone.extended ? '<span class="cc" style="border-color:rgba(52,211,153,.4);color:#a7f3d0">MAILLE AFFINÉE</span>' : ""}
                 </div>
-                <p class="zone-sub">${zone.team} · ${zone.couriers} livreurs · limites réelles</p>
+                <p class="zone-sub">${zone.team} · ${zone.couriers} livreurs · limites réelles${Number.isFinite(zone.gpsCoverage) ? ` · GPS ${zone.gpsCoverage}%` : ""}</p>
               </div>
               <span class="status ${isCut ? "cut" : "active"}"><span class="dot"></span>${isCut ? "FLUX COUPÉ" : "FLUX ACTIF"}</span>
             </div>
