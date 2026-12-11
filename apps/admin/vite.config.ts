@@ -60,7 +60,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        cacheId: "waritrack-admin-v13-gps-honnete",
+        cacheId: "waritrack-admin-v14-contexte-enquete",
         globPatterns: ["**/*.{js,css,html,png,svg,ico,woff2,mp3}"],
         globIgnores: ["**/firebase-messaging-sw.js"],
         navigateFallback: "/index.html",

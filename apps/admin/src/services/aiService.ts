@@ -165,6 +165,46 @@ export interface ProductFinancialDetail {
   metaAdSpend?: number;
 }
 
+export interface AiInvestigationFact {
+  label: string;
+  value: string;
+  tone?: "good" | "warn" | "bad" | "neutral";
+}
+
+export interface AiInvestigationAnomaly {
+  label: string;
+  reason: string;
+  severity: "critical" | "watch";
+  lat?: number;
+  lng?: number;
+  hasGps?: boolean;
+}
+
+export interface AiInvestigationHotspot {
+  label: string;
+  failures: number;
+  total: number;
+  lat: number;
+  lng: number;
+}
+
+export interface AiInvestigationCard {
+  kind: "zone";
+  zoneName: string;
+  country: string;
+  team: string;
+  periodLabel: string;
+  question: string;
+  facts: AiInvestigationFact[];
+  motif?: string;
+  cause?: string;
+  action?: string;
+  gpsOrders?: number;
+  gpsCoverage?: number;
+  anomalies?: AiInvestigationAnomaly[];
+  hotspots?: AiInvestigationHotspot[];
+}
+
 export interface AiChatMessage {
   id: string;
   sender: "user" | "assistant";
@@ -175,6 +215,10 @@ export interface AiChatMessage {
     title: string;
     data: { label: string; positive: number; negative: number; neutral: number }[];
   };
+  /** Contexte structuré affiché à la place du prompt brut. */
+  contextCard?: AiInvestigationCard;
+  /** Prompt complet envoyé au modèle mais non affiché dans la conversation. */
+  hiddenContent?: string;
 }
 
 export type AiProviderType = "auto" | "deepseek";

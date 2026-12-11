@@ -57,6 +57,7 @@ import ComptabiliteStock from "./ComptabiliteStock";
 import LandingPage from "./LandingPage";
 import SanteSysteme from "./SanteSysteme";
 import ZoneIntelligence, { type ZoneData } from "./ZoneIntelligence";
+import type { AiInvestigationCard } from "../services/aiService";
 import PeriodSelector, { type Period, periodRangeMs, periodLabel } from "../components/PeriodSelector";
 
 interface DashboardProps {
@@ -142,6 +143,7 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
   const [page, setPage] = useState<string>("overview");
   const [ordersInitialFilter, setOrdersInitialFilter] = useState<string | null>(null);
   const [aiInitialPrompt, setAiInitialPrompt] = useState<string | null>(null);
+  const [aiInitialCard, setAiInitialCard] = useState<AiInvestigationCard | null>(null);
 
   const navigateToOrdersWithFilter = (filter?: string) => {
     setOrdersInitialFilter(filter ?? null);
@@ -579,7 +581,32 @@ MÉTHODE ATTENDUE
 4. Cherche les corrélations avec les notes terrain et les motifs saisis par les employés.
 5. Donne un diagnostic racine clair et un plan d'action priorisé.
 6. Si une donnée manque, dis-le clairement. Ne fabrique aucun chiffre.`;
+    const rateTone = zoneRate >= 78 ? "good" : zoneRate >= 50 ? "warn" : "bad";
     setAiInitialPrompt(prompt);
+    setAiInitialCard({
+      kind: "zone",
+      zoneName: zone.name,
+      country: zone.country,
+      team: zone.team,
+      periodLabel: periodLabel(period),
+      question:
+        "Analyse les refus et trouvons une solution. Enquête sur les zones à forte densité, les causes techniques et les approches de solution.",
+      facts: [
+        { label: "Colis", value: zone.flow.toLocaleString("fr-FR"), tone: "neutral" },
+        { label: "Livrés", value: zone.delivered.toLocaleString("fr-FR"), tone: "good" },
+        { label: "Rejets", value: zone.failed.toLocaleString("fr-FR"), tone: "bad" },
+        { label: "Annulations", value: zone.cancelled.toLocaleString("fr-FR"), tone: zone.cancelled > 0 ? "warn" : "neutral" },
+        { label: "Taux", value: `${zoneRate} %`, tone: rateTone },
+        { label: "Cash", value: `${zone.cash.toLocaleString("fr-FR")} XOF`, tone: "neutral" },
+      ],
+      motif: zone.topReason || "non renseigné",
+      cause: zone.cause,
+      action: zone.action,
+      gpsOrders: zone.gpsOrders,
+      gpsCoverage: zone.gpsCoverage,
+      anomalies: zone.anomalies,
+      hotspots: zone.hotspots,
+    });
     setPage("ai_assistant");
   };
 
@@ -798,7 +825,11 @@ MÉTHODE ATTENDUE
               codInsights={codInsights}
               onNavigate={setPage}
               initialPrompt={aiInitialPrompt}
-              onClearInitialPrompt={() => setAiInitialPrompt(null)}
+              initialCard={aiInitialCard}
+              onClearInitialPrompt={() => {
+                setAiInitialPrompt(null);
+                setAiInitialCard(null);
+              }}
             />
           ) : page === "comptabilite" ? (
             <ComptabiliteStock
@@ -882,7 +913,10 @@ MÉTHODE ATTENDUE
                 tauxLivraisonReelle={stats.tauxLivraisonReelle}
                 onNavigateToOrders={(filter) => navigateToOrdersWithFilter(filter)}
                 onNavigateToAi={(prompt) => {
-                  if (prompt) setAiInitialPrompt(prompt);
+                  if (prompt) {
+                    setAiInitialPrompt(prompt);
+                    setAiInitialCard(null);
+                  }
                   setPage("ai_assistant");
                 }}
               />

@@ -32,12 +32,18 @@ import {
   Store,
   FolderPlus,
   CheckCircle2,
+  MapPin,
+  Navigation,
+  Target,
 } from "lucide-react";
 import { saveAccountingLedgerEntry, generateClosureFromOrders } from "../lib/accountingLedger";
 import {
   aiService,
   type BusinessMetricsContext,
   type AiChatMessage,
+  type AiInvestigationAnomaly,
+  type AiInvestigationCard,
+  type AiInvestigationHotspot,
   type LivreurCashAiSummary,
   type LogisticsAlertsContext,
   type ProductFinancialDetail,
@@ -456,6 +462,253 @@ function isFinancialAuditReport(content: string): boolean {
   return Boolean(hasAuditKeyword && hasFinancialMetrics);
 }
 
+/**
+ * Les anciens messages d'enquête contiennent le prompt brut complet.
+ * On le transforme à l'affichage en carte de contexte lisible, sans
+ * modifier l'historique Firestore ni le texte envoyé au modèle.
+ */
+function parseLegacyZonePrompt(content: string): AiInvestigationCard | null {
+  if (!/(CONTEXTE DE L'ENQUÊTE|ZONES À FORTE DENSITÉ|MÉTHODE ATTENDUE)/.test(content)) return null;
+  const zoneMatch = content.match(/- Zone\s*:\s*(.+?)\s*\(([A-Z]{2})\)/);
+  if (!zoneMatch) return null;
+
+  const grab = (label: string) => {
+    const safe = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const line = content.match(new RegExp(`^-\\s*${safe}\\s*:\\s*(.+)$`, "m"));
+    return line ? line[1].trim() : "";
+  };
+
+  const question = (content.split(/\n\s*\n/)[0] || "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const facts = [
+    { label: "Colis", value: grab("Colis"), tone: "neutral" as const },
+    { label: "Livrés", value: grab("Livrés"), tone: "good" as const },
+    { label: "Rejets", value: grab("Rejets"), tone: "bad" as const },
+    { label: "Annulations", value: grab("Annulations"), tone: "warn" as const },
+    { label: "Taux", value: grab("Taux de livraison"), tone: "warn" as const },
+    { label: "Cash", value: grab("Cash en circulation"), tone: "neutral" as const },
+  ].filter((f) => f.value);
+
+  const anomalies: AiInvestigationAnomaly[] = [];
+  const anomalyRe = /^-\s*\[(CRITIQUE|À SURVEILLER)\]\s*(.+?)\s*:\s*(.+?)\s*—\s*GPS\s*(.+)$/gm;
+  let anomalyMatch: RegExpExecArray | null;
+  while ((anomalyMatch = anomalyRe.exec(content))) {
+    const gps = anomalyMatch[4].trim();
+    const gpsMatch = gps.match(/^([-\d.]+)\s*,\s*([-\d.]+)$/);
+    anomalies.push({
+      label: anomalyMatch[2].trim(),
+      reason: anomalyMatch[3].trim(),
+      severity: anomalyMatch[1] === "CRITIQUE" ? "critical" : "watch",
+      lat: gpsMatch ? Number(gpsMatch[1]) : undefined,
+      lng: gpsMatch ? Number(gpsMatch[2]) : undefined,
+      hasGps: Boolean(gpsMatch),
+    });
+  }
+
+  const hotspots: AiInvestigationHotspot[] = [];
+  const hotspotRe =
+    /^-\s*(.+?)\s*:\s*(\d+)\s*rejets?\s*\/\s*(\d+)\s*colis\s*—\s*localisation\s*([-\d.]+)\s*,\s*([-\d.]+)/gm;
+  let hotspotMatch: RegExpExecArray | null;
+  while ((hotspotMatch = hotspotRe.exec(content))) {
+    hotspots.push({
+      label: hotspotMatch[1].trim(),
+      failures: Number(hotspotMatch[2]),
+      total: Number(hotspotMatch[3]),
+      lat: Number(hotspotMatch[4]),
+      lng: Number(hotspotMatch[5]),
+    });
+  }
+
+  const gpsLine = grab("Couverture carte");
+  const gpsCoverageMatch = gpsLine.match(/\((\d+)\s*%\s*de couverture GPS\)/);
+  const gpsOrdersMatch = gpsLine.match(/^([\d\s]+)\s*colis géolocalisés/);
+
+  return {
+    kind: "zone",
+    zoneName: zoneMatch[1].trim(),
+    country: zoneMatch[2].trim(),
+    team: grab("Équipe") || "Équipe non renseignée",
+    periodLabel: grab("Période analysée") || "Période non renseignée",
+    question: question || "Enquête terrain",
+    facts,
+    motif: grab("Motif dominant"),
+    cause: grab("Cause probable"),
+    action: grab("Action recommandée"),
+    gpsOrders: gpsOrdersMatch ? Number(gpsOrdersMatch[1].replace(/\s/g, "")) : undefined,
+    gpsCoverage: gpsCoverageMatch ? Number(gpsCoverageMatch[1]) : undefined,
+    anomalies,
+    hotspots,
+  };
+}
+
+const FACT_TONES: Record<string, string> = {
+  good: "text-emerald-400",
+  warn: "text-amber-400",
+  bad: "text-rose-400",
+  neutral: "text-slate-100",
+};
+
+function InvestigationContextCard({ card }: { card: AiInvestigationCard }) {
+  const anomalies = card.anomalies || [];
+  const hotspots = card.hotspots || [];
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-brand/25 bg-surface-raised/80 shadow-sm">
+      <div className="flex flex-wrap items-center gap-3 border-b border-surface-border bg-brand/[0.06] px-4 py-3">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand/30 bg-brand/15 text-brand">
+          <MapPin className="h-4 w-4" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-brand">
+              Contexte d'enquête terrain
+            </span>
+            <span className="rounded border border-surface-border bg-surface px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
+              {card.country}
+            </span>
+            <span className="rounded border border-surface-border bg-surface px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
+              {card.periodLabel}
+            </span>
+          </div>
+          <h3 className="mt-0.5 truncate text-sm font-bold text-slate-100">{card.zoneName}</h3>
+          <p className="text-[10px] text-slate-400">{card.team}</p>
+        </div>
+        {typeof card.gpsCoverage === "number" && (
+          <span
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold ${
+              card.gpsCoverage >= 70
+                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                : "border-amber-500/30 bg-amber-500/10 text-amber-400"
+            }`}
+            title="Part des colis qui ont une position GPS envoyée par Azify"
+          >
+            <Navigation className="h-3 w-3" />
+            GPS Azify {card.gpsCoverage}%
+            {typeof card.gpsOrders === "number" ? <span className="font-normal opacity-80">· {card.gpsOrders} colis</span> : null}
+          </span>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 border-b border-surface-border px-4 py-3 sm:grid-cols-3 lg:grid-cols-6">
+        {card.facts.map((f) => (
+          <div key={f.label} className="rounded-lg border border-surface-border bg-surface px-2.5 py-2">
+            <span className="block text-[8.5px] font-bold uppercase tracking-wider text-slate-500">{f.label}</span>
+            <b className={`mt-0.5 block text-xs font-extrabold ${FACT_TONES[f.tone || "neutral"]}`}>{f.value}</b>
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-3 px-4 py-3">
+        {(card.motif || card.cause || card.action) && (
+          <div className="space-y-1 rounded-xl border border-surface-border bg-surface/60 px-3 py-2.5 text-[11px] leading-relaxed">
+            {card.motif && (
+              <div>
+                <b className="text-slate-300">Motif dominant :</b>{" "}
+                <span className="text-slate-400">{card.motif}</span>
+              </div>
+            )}
+            {card.cause && (
+              <div>
+                <b className="text-slate-300">Cause probable :</b>{" "}
+                <span className="text-slate-400">{card.cause}</span>
+              </div>
+            )}
+            {card.action && (
+              <div>
+                <b className="text-slate-300">Action recommandée :</b>{" "}
+                <span className="text-slate-400">{card.action}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {anomalies.length > 0 && (
+          <div>
+            <div className="mb-1.5 flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[0.14em] text-rose-400">
+              <AlertTriangle className="h-3.5 w-3.5" />
+              Anomalies de terrain détectées
+            </div>
+            <div className="space-y-1.5">
+              {anomalies.map((a) => (
+                <div
+                  key={`${a.label}-${a.reason}`}
+                  className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 ${
+                    a.severity === "critical"
+                      ? "border-rose-500/25 bg-rose-500/[0.05]"
+                      : "border-amber-500/25 bg-amber-500/[0.05]"
+                  }`}
+                >
+                  <span
+                    className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${
+                      a.severity === "critical" ? "bg-rose-400 shadow-[0_0_8px_rgba(251,113,133,.9)]" : "bg-amber-400"
+                    }`}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <b className="text-[11px] text-slate-200">{a.label}</b>
+                      <span
+                        className={`rounded border px-1 py-0.5 text-[8.5px] font-bold uppercase ${
+                          a.severity === "critical"
+                            ? "border-rose-500/30 text-rose-400"
+                            : "border-amber-500/30 text-amber-400"
+                        }`}
+                      >
+                        {a.severity === "critical" ? "Critique" : "À surveiller"}
+                      </span>
+                    </div>
+                    <span className="block text-[10.5px] leading-relaxed text-slate-400">{a.reason}</span>
+                  </div>
+                  {a.hasGps === false ? (
+                    <span className="shrink-0 text-[9.5px] font-semibold text-slate-500">GPS absent</span>
+                  ) : typeof a.lat === "number" && typeof a.lng === "number" ? (
+                    <a
+                      href={`https://www.google.com/maps?q=${a.lat},${a.lng}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-surface-border bg-surface px-1.5 py-1 text-[9.5px] font-bold text-brand transition hover:border-brand/40"
+                    >
+                      <Navigation className="h-3 w-3" />
+                      Carte
+                    </a>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {anomalies.length === 0 && hotspots.length > 0 && (
+          <div>
+            <div className="mb-1.5 flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[0.14em] text-amber-400">
+              <Target className="h-3.5 w-3.5" />
+              Points chauds géolocalisés
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {hotspots.map((h) => (
+                <a
+                  key={`${h.label}-${h.lat}-${h.lng}`}
+                  href={`https://www.google.com/maps?q=${h.lat},${h.lng}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface px-2 py-1 text-[10px] text-slate-300 transition hover:border-brand/40"
+                >
+                  <Navigation className="h-3 w-3 text-brand" />
+                  <b>{h.label}</b>
+                  <span className="text-slate-500">
+                    {h.failures} rejets / {h.total}
+                  </span>
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 interface AiAssistantProps {
   workspaceId: string;
   team: Team | null;
@@ -469,6 +722,7 @@ interface AiAssistantProps {
   codInsights?: CodCountryInsight[];
   onNavigate?: (page: string) => void;
   initialPrompt?: string | null;
+  initialCard?: AiInvestigationCard | null;
   onClearInitialPrompt?: () => void;
 }
 
@@ -485,6 +739,7 @@ export default function AiAssistant({
   codInsights = [],
   onNavigate,
   initialPrompt,
+  initialCard,
   onClearInitialPrompt,
 }: AiAssistantProps) {
   const [messages, setMessages] = useState<AiChatMessage[]>([]);
@@ -1591,7 +1846,18 @@ export default function AiAssistant({
     ta.style.height = `${Math.min(ta.scrollHeight, 150)}px`;
   }, [inputPrompt]);
 
-  const handleSendMessage = async (textToSend?: string, skipSavingUserMsg = false) => {
+  const handleSendMessage = async (
+    textToSend?: string,
+    optionsOrSkip:
+      | boolean
+      | {
+          skipSavingUserMsg?: boolean;
+          displayContent?: string;
+          contextCard?: AiInvestigationCard;
+        } = false
+  ) => {
+    const options =
+      typeof optionsOrSkip === "boolean" ? { skipSavingUserMsg: optionsOrSkip } : optionsOrSkip;
     const prompt = (textToSend ?? inputPrompt).trim();
     if (!prompt || loading) return;
 
@@ -1603,23 +1869,26 @@ export default function AiAssistant({
 
     try {
       const db = getDb();
-      if (!skipSavingUserMsg) {
+      if (!options.skipSavingUserMsg) {
         const userMsgId = `msg_${Date.now()}`;
+        const displayContent = (options.displayContent || prompt).trim() || prompt;
         const userMsg: AiChatMessage = {
           id: userMsgId,
           sender: "user",
-          content: prompt,
+          content: displayContent,
           timestamp: Date.now(),
+          ...(options.contextCard ? { contextCard: options.contextCard } : {}),
+          ...(displayContent !== prompt ? { hiddenContent: prompt } : {}),
         };
         await setDoc(doc(db, "workspaces", workspaceId, "aiAssistantChats", userMsgId), userMsg);
       }
 
       const history = messages
-        .filter((m) => Boolean(m.content && m.content.trim()))
+        .filter((m) => Boolean((m.hiddenContent || m.content || "").trim()))
         .slice(-12)
         .map((m) => ({
           role: m.sender as "user" | "assistant",
-          content: m.content,
+          content: m.hiddenContent || m.content,
         }));
 
       const systemPrompt = aiService.buildSystemPrompt(context);
@@ -1664,10 +1933,14 @@ export default function AiAssistant({
   useEffect(() => {
     if (initialPrompt && initialPrompt.trim() && historyLoaded && !loading) {
       const p = initialPrompt;
+      const card = initialCard || undefined;
       onClearInitialPrompt?.();
-      void handleSendMessage(p);
+      void handleSendMessage(p, {
+        displayContent: card?.question,
+        contextCard: card,
+      });
     }
-  }, [initialPrompt, historyLoaded, loading]);
+  }, [initialPrompt, initialCard, historyLoaded, loading]);
 
   const handleClearHistory = async () => {
     if (!workspaceId || clearingBusy) return;
@@ -2006,22 +2279,31 @@ export default function AiAssistant({
                   <div className="space-y-6">
                     {messages.map((m) => {
                       const isUser = m.sender === "user";
+                      const contextCard = isUser ? m.contextCard || parseLegacyZonePrompt(m.content) : null;
+                      const question =
+                        contextCard?.question ||
+                        (contextCard
+                          ? m.content.split(/\n\s*\n/)[0]?.replace(/\s+/g, " ").trim()
+                          : m.content);
                       return isUser ? (
-                        <div key={m.id} className="flex flex-col items-end">
-                          <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-brand px-4 py-2.5 text-xs leading-relaxed text-white shadow-sm sm:text-sm">
-                            {m.content}
-                          </div>
-                          <div className="mt-1 flex items-center gap-2 text-[10px] text-slate-500">
-                            <span>{formatTime(m.timestamp)}</span>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteMessage(m.id)}
-                              title="Supprimer ce message (sans impact sur la comptabilité)"
-                              className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-slate-500 transition hover:text-rose-400"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                              <span>Supprimer</span>
-                            </button>
+                        <div key={m.id} className="space-y-3">
+                          {contextCard ? <InvestigationContextCard card={contextCard} /> : null}
+                          <div className="flex flex-col items-end">
+                            <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-brand px-4 py-2.5 text-xs leading-relaxed text-white shadow-sm sm:text-sm">
+                              {question}
+                            </div>
+                            <div className="mt-1 flex items-center gap-2 text-[10px] text-slate-500">
+                              <span>{formatTime(m.timestamp)}</span>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteMessage(m.id)}
+                                title="Supprimer ce message (sans impact sur la comptabilité)"
+                                className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-slate-500 transition hover:text-rose-400"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                <span>Supprimer</span>
+                              </button>
+                            </div>
                           </div>
                         </div>
                       ) : (
