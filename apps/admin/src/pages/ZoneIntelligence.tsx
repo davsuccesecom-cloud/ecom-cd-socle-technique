@@ -533,7 +533,7 @@ export default function ZoneIntelligence({
 
       const context = [
         `Zone : ${zone.name} (${zone.country})`,
-        `Équipe : ${zone.team} · ${zone.couriers} livreurs`,
+        `Équipe : ${zone.team} · ${zone.couriers > 0 ? `${zone.couriers} livreurs` : "aucun livreur affecté"}`,
         `Colis : ${zone.flow} · livrés : ${zone.delivered} · échecs terrain : ${zone.failed} · annulés closing : ${zone.cancelled} · échecs totaux : ${zone.totalFailed}`,
         `Cash : ${zone.cash}`,
         `Points chauds : ${hotspots.map((h) => `${h.label} ${h.failures}/${h.total}`).join(" · ") || "non disponibles"}`,
