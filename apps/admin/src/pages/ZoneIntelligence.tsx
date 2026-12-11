@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getApp } from "firebase/app";
 import { getFunctions, httpsCallable } from "firebase/functions";
+import { RefreshCw, WifiOff } from "lucide-react";
 import type { AppUser, Order, Team } from "@ecomcod/shared";
 import { useTheme } from "../hooks/useTheme";
 
@@ -320,6 +321,20 @@ export default function ZoneIntelligence({
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
   const [frameKey, setFrameKey] = useState(0);
+  const [online, setOnline] = useState(
+    typeof navigator === "undefined" ? true : navigator.onLine
+  );
+
+  useEffect(() => {
+    const handleOnline = () => setOnline(true);
+    const handleOffline = () => setOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
 
   const zones = useMemo(() => buildZones(teams, orders, livreurs), [teams, orders, livreurs]);
 
@@ -393,6 +408,104 @@ export default function ZoneIntelligence({
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [zones]);
+
+  if (!online) {
+    return (
+      <div className="h-full overflow-y-auto bg-surface p-4 md:p-6">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-surface-border pb-3">
+          <div className="flex items-start gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-500">
+              <WifiOff className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Zone Intelligence hors ligne
+              </p>
+              <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                Les cartes et les tuiles nécessitent une connexion. Les données déjà chargées
+                restent consultables ci-dessous. Les actions et les commandes continuent d’être
+                enregistrées puis synchronisées au retour du réseau.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOnline(navigator.onLine)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-raised px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-surface dark:text-slate-200"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Réessayer
+          </button>
+        </div>
+
+        {zones.length === 0 ? (
+          <div className="rounded-2xl border border-surface-border bg-surface-raised p-6 text-sm text-slate-500">
+            Aucune donnée de zone en cache. Reconnectez-vous pour charger les zones.
+          </div>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {zones.map((zone) => {
+              const rate = Math.round((zone.delivered / Math.max(1, zone.flow)) * 100);
+              return (
+                <div
+                  key={zone.id}
+                  className="rounded-2xl border border-surface-border bg-surface-raised p-4"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
+                        {zone.name}
+                      </p>
+                      <p className="truncate text-xs text-slate-500">
+                        {zone.country} · {zone.team}
+                      </p>
+                    </div>
+                    <span
+                      className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        rate >= 78
+                          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
+                          : "bg-amber-500/10 text-amber-600 dark:text-amber-300"
+                      }`}
+                    >
+                      {rate}%
+                    </span>
+                  </div>
+                  <div className="mt-3 grid grid-cols-3 gap-2 text-[11px]">
+                    <div>
+                      <span className="text-slate-500">Flux</span>
+                      <b className="block text-sm text-slate-900 dark:text-slate-100">{zone.flow}</b>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Livrées</span>
+                      <b className="block text-sm text-emerald-600 dark:text-emerald-300">
+                        {zone.delivered}
+                      </b>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Rejets</span>
+                      <b className="block text-sm text-rose-600 dark:text-rose-300">
+                        {zone.failed}
+                      </b>
+                    </div>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {zone.hotspots.slice(0, 2).map((h) => (
+                      <span
+                        key={h.label}
+                        className="inline-flex items-center rounded-md border border-rose-500/25 bg-rose-500/5 px-1.5 py-0.5 text-[10px] font-medium text-rose-600 dark:text-rose-300"
+                      >
+                        {h.label} · {h.failures}/{h.total}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   if (!ready) {
     return (
