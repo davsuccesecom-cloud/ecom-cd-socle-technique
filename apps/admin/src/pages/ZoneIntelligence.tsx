@@ -69,6 +69,7 @@ export interface ZoneData {
   delivered: number;
   cancelled: number;
   failed: number;
+  totalFailed: number;
   cash: number;
   cellBoost: number;
   hotspots: Hotspot[];
@@ -119,12 +120,30 @@ function hashString(value: string) {
 }
 
 function isDelivered(order: Order) {
-  return (order as any).statutLivreur === "livre";
+  const o = order as any;
+  return o.statutLivreur === "livre" || o.statutCloseuse === "livre";
 }
 
-function isFailed(order: Order) {
+/** Refus / injoignable au closing : catégorie distincte des échecs terrain. */
+function isCancelled(order: Order) {
+  const status = (order as any).statutCloseuse;
+  return status === "rejete" || status === "injoignable";
+}
+
+/** Échec de livraison terrain : injoignable ou motif de rejet du livreur. */
+function isDeliveryFailed(order: Order) {
   const o = order as any;
-  return o.statutCloseuse === "rejete" || o.statutLivreur === "injoignable" || Boolean(o.deliveryFailureReason);
+  return o.statutLivreur === "injoignable" || Boolean(cleanReason(o.deliveryFailureReason));
+}
+
+function cleanReason(value: unknown): string {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  const low = raw.toLowerCase();
+  if (["undefined", "null", "nan", "n/a", "-", "—", "non renseigné", "non renseigne"].includes(low)) {
+    return "";
+  }
+  return raw;
 }
 
 function orderCoords(order: Order): [number, number] | null {
@@ -172,6 +191,7 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
           city,
           count: 0,
           delivered: 0,
+          cancelled: 0,
           failed: 0,
           latSum: 0,
           lngSum: 0,
@@ -181,7 +201,8 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
       const c = g.cities.get(city);
       c.count += 1;
       if (isDelivered(order)) c.delivered += 1;
-      if (isFailed(order)) c.failed += 1;
+      if (isCancelled(order)) c.cancelled += 1;
+      if (!isCancelled(order) && isDeliveryFailed(order)) c.failed += 1;
       const coords = orderCoords(order);
       if (coords) {
         c.latSum += coords[0];
@@ -190,7 +211,11 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
       }
     }
 
-    const reason = String(o.deliveryFailureReason || o.rejectionReason || (o.statutLivreur === "injoignable" ? "Client injoignable" : "")).trim();
+    const reason = cleanReason(
+      o.deliveryFailureReason ||
+        o.rejectionReason ||
+        (o.statutLivreur === "injoignable" ? "Client injoignable" : "")
+    );
     if (reason) g.reasons.set(reason, (g.reasons.get(reason) || 0) + 1);
 
     const coords = orderCoords(order);
@@ -200,19 +225,17 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
       g.coordCount += 1;
       const status: TreatmentPoint["status"] = isDelivered(order)
         ? "delivered"
-        : (o.statutCloseuse === "rejete" || o.statutLivreur === "injoignable")
+        : isCancelled(order)
           ? "cancelled"
-          : o.deliveryFailureReason
+          : isDeliveryFailed(order)
             ? "rejected"
             : "inprogress";
-      if (g.treatment.length < 60) {
-        g.treatment.push({
-          lat: coords[0],
-          lng: coords[1],
-          status,
-          orderId: String(order.id || "").slice(-6).toUpperCase(),
-        });
-      }
+      g.treatment.push({
+        lat: coords[0],
+        lng: coords[1],
+        status,
+        orderId: String(order.id || "").slice(-6).toUpperCase(),
+      });
     }
   });
 
@@ -229,25 +252,28 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
     const flow = g.orders.length;
     if (flow === 0) return;
     const delivered = g.orders.filter(isDelivered).length;
-    const cancelled = g.orders.filter((o: Order) => {
-      const x = o as any;
-      return x.statutCloseuse === "rejete" || x.statutLivreur === "injoignable";
-    }).length;
-    const failed = Math.max(cancelled, g.orders.filter(isFailed).length);
-    const cash = g.orders.filter(isDelivered).reduce((sum: number, o: Order) => sum + (Number(o.amount) || 0), 0);
+    // Catégories disjointes : annulation closing vs échec terrain.
+    const cancelled = g.orders.filter(isCancelled).length;
+    const failed = g.orders.filter((o: Order) => !isCancelled(o) && isDeliveryFailed(o)).length;
+    const totalFailed = cancelled + failed;
+    const cash = g.orders
+      .filter(isDelivered)
+      .reduce((sum: number, o: Order) => sum + (Number(o.amount) || 0), 0);
 
     const cities = Array.from(g.cities.values()).sort(
-      (a: any, b: any) => b.failed - a.failed || b.count - a.count
+      (a: any, b: any) =>
+        b.cancelled + b.failed - (a.cancelled + a.failed) || b.count - a.count
     );
     const topCity = cities[0] as any;
-    const zoneName = team?.name || g.teamName || topCity?.city || "Zone";
-    const cityName = topCity?.city || zoneName;
+    const topCityByCount = [...cities].sort((a: any, b: any) => b.count - a.count)[0] as any;
+    const zoneName = team?.name || g.teamName || topCityByCount?.city || "Zone";
+    const cityName = topCityByCount?.city || zoneName;
 
     const hotspots: Hotspot[] = cities.slice(0, 2).map((c: any, i: number) => ({
       lat: c.coordCount ? c.latSum / c.coordCount : lat + (i === 0 ? 0.02 : -0.015),
       lng: c.coordCount ? c.lngSum / c.coordCount : lng + (i === 0 ? 0.02 : -0.015),
       label: c.city,
-      failures: c.failed,
+      failures: c.cancelled + c.failed,
       total: c.count,
     }));
     if (hotspots.length === 0) {
@@ -255,10 +281,36 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
         lat,
         lng,
         label: cityName,
-        failures: failed,
+        failures: totalFailed,
         total: flow,
       });
     }
+
+    // Emprise réelle des points GPS : la carte ne s'appuie plus sur un
+    // rectangle arbitraire ni sur une ville mal géocodée.
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+    let minLng = Infinity;
+    let maxLng = -Infinity;
+    for (const p of g.treatment) {
+      if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) continue;
+      minLat = Math.min(minLat, p.lat);
+      maxLat = Math.max(maxLat, p.lat);
+      minLng = Math.min(minLng, p.lng);
+      maxLng = Math.max(maxLng, p.lng);
+    }
+    const hasGpsBounds = Number.isFinite(minLat) && Number.isFinite(maxLat);
+    const padLat = hasGpsBounds ? Math.max(0.008, (maxLat - minLat) * 0.18) : 0.06;
+    const padLng = hasGpsBounds ? Math.max(0.008, (maxLng - minLng) * 0.18) : 0.06;
+    const gpsBounds: [[number, number], [number, number]] = hasGpsBounds
+      ? [
+          [minLat - padLat, minLng - padLng],
+          [maxLat + padLat, maxLng + padLng],
+        ]
+      : [
+          [lat - 0.06, lng - 0.06],
+          [lat + 0.06, lng + 0.06],
+        ];
 
     const reasonEntries = Array.from(g.reasons.entries()) as Array<[string, number]>;
     const topReason = reasonEntries.sort((a, b) => b[1] - a[1])[0]?.[0] || "";
@@ -273,8 +325,8 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
     } else if (/refus/i.test(topReason)) {
       cause = "Refus à la livraison concentré sur la zone.";
       action = "Contrôle produit + argumentaire livreur.";
-    } else if (failed > 0) {
-      cause = `${failed} colis en échec sur ${flow}, avec ${topCity?.city || "la zone"} comme point le plus dense.`;
+    } else if (totalFailed > 0) {
+      cause = `${totalFailed} colis en échec sur ${flow}, avec ${topCity?.city || "la zone"} comme point le plus dense.`;
       action = "Vérifier les motifs de rejet et renforcer le suivi terrain.";
     }
 
@@ -283,22 +335,23 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
     const anomalies: ZoneAnomaly[] = cities
       .filter((c: any) => c.count >= 3)
       .map((c: any) => {
-        const failRate = Math.round((c.failed / Math.max(1, c.count)) * 100);
-        const noDelivery = c.delivered === 0 && c.failed >= 3;
+        const cityFailed = c.cancelled + c.failed;
+        const failRate = Math.round((cityFailed / Math.max(1, c.count)) * 100);
+        const noDelivery = c.delivered === 0 && cityFailed >= 3;
         let severity: "critical" | "watch" | null = null;
-        if (c.failed >= 20 || failRate >= 40 || noDelivery) severity = "critical";
-        else if (failRate >= 25 && c.failed >= 3) severity = "watch";
+        if (cityFailed >= 20 || failRate >= 40 || noDelivery) severity = "critical";
+        else if (failRate >= 25 && cityFailed >= 3) severity = "watch";
         if (!severity) return null;
         const reason = noDelivery
-          ? `Aucune livraison sur ${c.count} colis et ${c.failed} rejet(s)`
-          : `${c.failed} rejet(s) sur ${c.count} colis (${failRate} % d'échec)`;
+          ? `Aucune livraison sur ${c.count} colis et ${cityFailed} échec(s)`
+          : `${cityFailed} échec(s) sur ${c.count} colis (${failRate} % d'échec)`;
         return {
           label: c.city,
           lat: c.coordCount ? c.latSum / c.coordCount : lat,
           lng: c.coordCount ? c.lngSum / c.coordCount : lng,
           orders: c.count,
           delivered: c.delivered,
-          failed: c.failed,
+          failed: cityFailed,
           failRate,
           severity,
           reason,
@@ -324,22 +377,20 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
       country,
       team: team?.name || zoneName,
       teamId: team?.id || g.teamId || "",
-      couriers: Math.max(1, couriers),
+      couriers,
       status: "active",
       lat,
       lng,
       gpsOrders: gpsOrdersCount,
       gpsCoverage,
       query: `${cityName}, ${COUNTRY_NAMES[country] || country}`,
-      bounds: [
-        [lat - 0.12, lng - 0.12],
-        [lat + 0.12, lng + 0.12],
-      ],
+      bounds: gpsBounds,
       seed: hashString(zoneName) % 997,
       flow,
       delivered,
       cancelled,
       failed,
+      totalFailed,
       cash,
       cellBoost: 0,
       hotspots,
@@ -357,7 +408,7 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
           lng: c.lngSum / c.coordCount,
           label: c.city,
           orders: c.count,
-          failed: c.failed,
+          failed: c.cancelled + c.failed,
         })),
     });
   });
@@ -370,7 +421,7 @@ function fallbackAnalysis(zone: ZoneData, question: string) {
   const rate = Math.round((zone.delivered / Math.max(1, zone.flow)) * 100);
   const top = zone.hotspots?.[0] || {
     label: zone.name,
-    failures: zone.failed,
+    failures: zone.totalFailed,
     total: zone.flow,
   };
   if (/motif|rejet|pourquoi|cause/i.test(q)) {
@@ -383,6 +434,9 @@ function fallbackAnalysis(zone: ZoneData, question: string) {
     return `Le taux de livraison de ${zone.name} est de ${rate} %. La rapidité ne se lit pas seulement au taux : il faut comparer le délai entre l'assignation et la livraison, puis entre la commande et le premier appel. Si les rejets montent sur les colis traités rapidement, le problème est probablement un manque de confirmation ou une adresse non vérifiée. Si les rejets montent sur les colis lents, c'est plutôt la couverture livreur ou le créneau.`;
   }
   if (/livreur|couverture|charge/i.test(q)) {
+    if (zone.couriers <= 0) {
+      return `${zone.name} n'a aucun livreur affecté dans le cockpit. C'est une incohérence opérationnelle à corriger avant toute analyse de charge : les colis ne peuvent pas être livrés sans affectation.`;
+    }
     const perCourier = Math.round(zone.flow / Math.max(1, zone.couriers));
     return `${zone.name} traite ${zone.flow} colis pour ${zone.couriers} livreurs, soit ${perCourier} colis par livreur. ${perCourier > 20 ? "La charge est élevée : un renfort sur le créneau de pointe est justifié." : "La charge moyenne est contenue, mais probablement inégale selon les cellules."}`;
   }
@@ -401,7 +455,7 @@ function fallbackAnalysis(zone: ZoneData, question: string) {
   if (/solution|plan|améliorer|ameliorer|corriger|action/i.test(q)) {
     return `Plan d'action pour ${zone.name} :\n1. ${zone.action}\n2. Contrôler les repères GPS et les notes des cellules rouges.\n3. Suivre le taux de rejet sur 7 jours.\n4. Réaffecter un livreur si la densité de rejet reste supérieure à 20 %.\n5. Revalider les adresses des clients avant la prochaine vague.`;
   }
-  return `${zone.name} : ${zone.flow} colis, ${zone.delivered} livrés, ${zone.failed} rejets (${rate}% de taux). Point critique : ${top.label} (${top.failures}/${top.total}). ${zone.cause}\n\nAction recommandée : ${zone.action}`;
+  return `${zone.name} : ${zone.flow} colis, ${zone.delivered} livrés, ${zone.failed} échecs terrain, ${zone.cancelled} annulés (${rate}% de livraison). Point critique : ${top.label} (${top.failures}/${top.total}). ${zone.cause}\n\nAction recommandée : ${zone.action}`;
 }
 
 export default function ZoneIntelligence({
@@ -472,7 +526,7 @@ export default function ZoneIntelligence({
       const context = [
         `Zone : ${zone.name} (${zone.country})`,
         `Équipe : ${zone.team} · ${zone.couriers} livreurs`,
-        `Colis : ${zone.flow} · livrés : ${zone.delivered} · rejets : ${zone.failed} · annulés : ${zone.cancelled}`,
+        `Colis : ${zone.flow} · livrés : ${zone.delivered} · échecs terrain : ${zone.failed} · annulés closing : ${zone.cancelled} · échecs totaux : ${zone.totalFailed}`,
         `Cash : ${zone.cash}`,
         `Points chauds : ${hotspots.map((h) => `${h.label} ${h.failures}/${h.total}`).join(" · ") || "non disponibles"}`,
         `Motif dominant : ${zone.topReason || "non renseigné"}`,
@@ -569,7 +623,7 @@ export default function ZoneIntelligence({
                       {rate}%
                     </span>
                   </div>
-                  <div className="mt-3 grid grid-cols-3 gap-2 text-[11px]">
+                  <div className="mt-3 grid grid-cols-4 gap-2 text-[11px]">
                     <div>
                       <span className="text-slate-500">Flux</span>
                       <b className="block text-sm text-slate-900 dark:text-slate-100">{zone.flow}</b>
@@ -581,9 +635,15 @@ export default function ZoneIntelligence({
                       </b>
                     </div>
                     <div>
-                      <span className="text-slate-500">Rejets</span>
+                      <span className="text-slate-500">Échecs</span>
                       <b className="block text-sm text-rose-600 dark:text-rose-300">
                         {zone.failed}
+                      </b>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Annulées</span>
+                      <b className="block text-sm text-amber-600 dark:text-amber-300">
+                        {zone.cancelled}
                       </b>
                     </div>
                   </div>

@@ -471,6 +471,16 @@ function makeThreadTitle(text: string): string {
   return clean.length > 52 ? `${clean.slice(0, 52)}…` : clean;
 }
 
+function cleanReasonText(value: unknown): string {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  const low = raw.toLowerCase();
+  if (["undefined", "null", "nan", "n/a", "-", "—", "non renseigné", "non renseigne"].includes(low)) {
+    return "";
+  }
+  return raw;
+}
+
 function formatThreadTime(ts?: number): string {
   if (!ts) return "";
   const d = new Date(ts);
@@ -1032,24 +1042,25 @@ export default function AiAssistant({
       if (isRejected) entry.rejectedCount += 1;
       if (isInjoignable) entry.unreachableCount += 1;
 
-      // Motifs de rejet closeuse
-      if (o.rejectionReason && o.rejectionReason.trim()) {
-        const r = o.rejectionReason.trim();
-        entry.rejectionReasons[r] = (entry.rejectionReasons[r] || 0) + 1;
+      // Motifs de rejet closeuse (jamais de motif inventé)
+      const closeuseReason = cleanReasonText(o.rejectionReason);
+      if (closeuseReason) {
+        entry.rejectionReasons[closeuseReason] = (entry.rejectionReasons[closeuseReason] || 0) + 1;
       } else if (isRejected) {
-        const r = "Refus client à la confirmation";
+        const r = "Motif non renseigné — rejet closing";
         entry.rejectionReasons[r] = (entry.rejectionReasons[r] || 0) + 1;
       } else if (isInjoignable) {
-        const r = "Client injoignable après sonneries";
+        const r = "Motif non renseigné — injoignable";
         entry.rejectionReasons[r] = (entry.rejectionReasons[r] || 0) + 1;
       }
 
-      // Motifs d'échec livraison terrain
-      if (o.deliveryFailureReason && o.deliveryFailureReason.trim()) {
-        const dfr = o.deliveryFailureReason.trim();
-        entry.deliveryFailureReasons[dfr] = (entry.deliveryFailureReasons[dfr] || 0) + 1;
+      // Motifs d'échec livraison terrain (jamais de motif inventé)
+      const terrainReason = cleanReasonText(o.deliveryFailureReason);
+      if (terrainReason) {
+        entry.deliveryFailureReasons[terrainReason] =
+          (entry.deliveryFailureReasons[terrainReason] || 0) + 1;
       } else if (o.statutLivreur === "injoignable") {
-        const dfr = "Client injoignable sur le terrain";
+        const dfr = "Motif non renseigné — injoignable terrain";
         entry.deliveryFailureReasons[dfr] = (entry.deliveryFailureReasons[dfr] || 0) + 1;
       }
 
@@ -1467,24 +1478,24 @@ export default function AiAssistant({
         cityMap[city].rejected += 1;
       }
 
-      if (o.rejectionReason && o.rejectionReason.trim()) {
-        const reason = o.rejectionReason.trim();
-        rejectionMap[reason] = (rejectionMap[reason] || 0) + 1;
+      const closeuseReason = cleanReasonText(o.rejectionReason);
+      if (closeuseReason) {
+        rejectionMap[closeuseReason] = (rejectionMap[closeuseReason] || 0) + 1;
       } else if (o.statutCloseuse === "rejete") {
-        rejectionMap["Refus client à la confirmation"] = (rejectionMap["Refus client à la confirmation"] || 0) + 1;
+        rejectionMap["Motif non renseigné — rejet closing"] =
+          (rejectionMap["Motif non renseigné — rejet closing"] || 0) + 1;
+      } else if (o.statutCloseuse === "injoignable") {
+        rejectionMap["Motif non renseigné — injoignable"] =
+          (rejectionMap["Motif non renseigné — injoignable"] || 0) + 1;
       }
 
-      if (o.deliveryFailureReason && o.deliveryFailureReason.trim()) {
-        const failureReason = `[Terrain] ${o.deliveryFailureReason.trim()}`;
+      const terrainReason = cleanReasonText(o.deliveryFailureReason);
+      if (terrainReason) {
+        const failureReason = `[Terrain] ${terrainReason}`;
         rejectionMap[failureReason] = (rejectionMap[failureReason] || 0) + 1;
       } else if (o.statutLivreur === "injoignable") {
-        rejectionMap["[Terrain] Client injoignable lors de la livraison"] =
-          (rejectionMap["[Terrain] Client injoignable lors de la livraison"] || 0) + 1;
-      }
-
-      if (o.statutCloseuse === "injoignable") {
-        rejectionMap["Client injoignable après tentatives d'appel"] =
-          (rejectionMap["Client injoignable après tentatives d'appel"] || 0) + 1;
+        rejectionMap["[Terrain] Motif non renseigné — injoignable"] =
+          (rejectionMap["[Terrain] Motif non renseigné — injoignable"] || 0) + 1;
       }
     });
 
@@ -1503,8 +1514,8 @@ export default function AiAssistant({
         else if (failRate >= 25 && d.rejected >= 3) severity = "watch";
         if (!severity) return null;
         const reason = noDelivery
-          ? `Aucune livraison sur ${d.total} colis et ${d.rejected} rejet(s)`
-          : `${d.rejected} rejet(s) sur ${d.total} colis (${failRate} % d'échec)`;
+          ? `Aucune livraison sur ${d.total} colis et ${d.rejected} échec(s)`
+          : `${d.rejected} échec(s) sur ${d.total} colis (${failRate} % d'échec)`;
         return {
           label,
           lat: d.latSum / d.coordCount,
@@ -2884,7 +2895,7 @@ export default function AiAssistant({
                     </p>
                   </div>
                   <div className="rounded-lg border border-surface-border bg-surface/60 p-2.5">
-                    <p className="text-[10px] text-slate-500">Échecs / Rejets</p>
+                    <p className="text-[10px] text-slate-500">Échecs & annulations</p>
                     <p className="mt-0.5 text-xs font-bold tabular-nums text-rose-400">
                       {context.rejectedOrders + context.injoignableOrders}
                     </p>

@@ -395,7 +395,7 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
 
       if (isDelivered) {
         livraisonsReussies += 1;
-        caOrders += order.amount ?? 0;
+        caOrders += Number(order.amount) || 0;
       }
       if (isInjoignable) {
         injoignablesOrders += 1;
@@ -437,8 +437,10 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
     // Prendre le maximum sur les compteurs faisait apparaître des totaux
     // fantômes (ex. 79 livraisons pour 71 commandes réellement livrées).
     const hasLiveOrders = orders.length > 0;
+    // Une seule source de vérité par période : les commandes live.
+    // Les dailyStats ne servent que de repli si aucune commande n'est chargée.
     return {
-      ca: Math.max(periodTotals.ca || 0, stats.caOrders || 0),
+      ca: hasLiveOrders ? stats.caOrders : periodTotals.ca || 0,
       livraisons: hasLiveOrders
         ? stats.livraisonsReussies
         : periodTotals.livraisons || 0,
@@ -446,7 +448,7 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
         ? stats.injoignablesOrders
         : periodTotals.injoignables || 0,
       rejetees: hasLiveOrders ? stats.rejeteesOrders : periodTotals.rejetees || 0,
-      commandes: Math.max(periodTotals.commandes || 0, orders.length),
+      commandes: hasLiveOrders ? orders.length : periodTotals.commandes || 0,
     };
   }, [periodTotals, stats, orders.length]);
 
@@ -545,8 +547,9 @@ CONTEXTE DE L'ENQUÊTE
 DONNÉES DE LA ZONE
 - Colis : ${zone.flow.toLocaleString("fr-FR")}
 - Livrés : ${zone.delivered.toLocaleString("fr-FR")}
-- Rejets : ${zone.failed.toLocaleString("fr-FR")}
-- Annulations : ${zone.cancelled.toLocaleString("fr-FR")}
+- Échecs terrain : ${zone.failed.toLocaleString("fr-FR")}
+- Annulées closing : ${zone.cancelled.toLocaleString("fr-FR")}
+- Échecs totaux : ${zone.totalFailed.toLocaleString("fr-FR")}
 - Taux de livraison : ${zoneRate} %
 - Cash en circulation : ${zone.cash.toLocaleString("fr-FR")} XOF
 - Motif dominant : ${zone.topReason || "non renseigné"}
@@ -560,11 +563,13 @@ ZONES À FORTE DENSITÉ ET LOCALISATIONS
 ${hotspots || "- non disponibles"}
 
 RÈGLE D'ALERTE TERRAIN
-- Un quartier qui cumule 20 rejets ou plus, plus de 40 % d'échec, ou zéro livraison
-  sur un volume significatif est une anomalie de zone à enquêter immédiatement.
-- Exemple : si Adidogomé n'a aucune livraison et plus de 20 rejets, ce n'est pas
+- Un quartier qui cumule 20 échecs totaux ou plus, plus de 40 % d'échec, ou zéro
+  livraison sur un volume significatif est une anomalie à enquêter immédiatement.
+- Exemple : si Adidogomé n'a aucune livraison et plus de 20 échecs, ce n'est pas
   du hasard : il faut enquêter sur place (accès, adresse, chantier, marché, livreur).
-- Pour chaque anomalie : nom du quartier, coordonnées GPS, volume, rejets, taux,
+- Les échecs terrain et les annulées closing sont deux catégories distinctes :
+  ne les additionne pas deux fois.
+- Pour chaque anomalie : nom du quartier, coordonnées GPS, volume, échecs, taux,
   cause terrain la plus probable et niveau de confiance.
 - Ne remplace jamais un GPS manquant par une position inventée : dis "GPS absent".
 
@@ -594,8 +599,8 @@ MÉTHODE ATTENDUE
       facts: [
         { label: "Colis", value: zone.flow.toLocaleString("fr-FR"), tone: "neutral" },
         { label: "Livrés", value: zone.delivered.toLocaleString("fr-FR"), tone: "good" },
-        { label: "Rejets", value: zone.failed.toLocaleString("fr-FR"), tone: "bad" },
-        { label: "Annulations", value: zone.cancelled.toLocaleString("fr-FR"), tone: zone.cancelled > 0 ? "warn" : "neutral" },
+        { label: "Échecs terrain", value: zone.failed.toLocaleString("fr-FR"), tone: "bad" },
+        { label: "Annulées closing", value: zone.cancelled.toLocaleString("fr-FR"), tone: zone.cancelled > 0 ? "warn" : "neutral" },
         { label: "Taux", value: `${zoneRate} %`, tone: rateTone },
         { label: "Cash", value: `${zone.cash.toLocaleString("fr-FR")} XOF`, tone: "neutral" },
       ],

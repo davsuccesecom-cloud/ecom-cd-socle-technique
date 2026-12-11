@@ -235,6 +235,21 @@
     .bar i { display: block; background: linear-gradient(180deg, #34d399, #0f9f7a); border-radius: 2px 2px 0 0; }
     .bar u { display: block; background: #fb7185; }
     .bar-label { display: flex; justify-content: space-between; font-size: 7.5px; color: var(--muted-2); margin-top: 2px; }
+    .split-bar { display: flex; height: 8px; margin-top: 6px; border-radius: 99px; overflow: hidden; background: rgba(255,255,255,.06); }
+    .split-bar i, .split-bar u, .split-bar b, .split-bar s { display: block; height: 100%; text-decoration: none; }
+    .map-nogps {
+      position: absolute; left: 50%; top: 10px; transform: translateX(-50%);
+      z-index: 500; padding: 5px 9px; border-radius: 7px;
+      background: rgba(5,8,18,.88); border: 1px solid rgba(251,191,36,.4);
+      color: #fde68a; font-size: 9px; font-weight: 700; white-space: nowrap;
+      pointer-events: none;
+    }
+    html[data-theme="light"] .map-nogps { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+    .split-bar i { background: #34d399; }
+    .split-bar u { background: #fb7185; }
+    .split-bar b { background: #fbbf24; }
+    .split-bar s { background: #22d3ee; }
+    html[data-theme="light"] .split-bar { background: #e2e8f0; }
 
     .zone-diagnostic {
       margin: 0 13px 9px;
@@ -850,7 +865,7 @@
       <div class="ai-conversation" id="ai-conversation">
         <div class="ai-context">
           <div class="ai-ctx"><span>Colis</span><b id="ai-ctx-flow">—</b></div>
-          <div class="ai-ctx"><span>Rejets</span><b id="ai-ctx-failed">—</b></div>
+          <div class="ai-ctx"><span>Échecs totaux</span><b id="ai-ctx-failed">—</b></div>
           <div class="ai-ctx"><span>Taux</span><b id="ai-ctx-rate">—</b></div>
         </div>
         <div class="ai-thread" id="ai-thread"></div>
@@ -1109,13 +1124,21 @@
       zones.sort((a, b) => (zoneOrder[a.id] ?? 99) - (zoneOrder[b.id] ?? 99) || b.flow - a.flow);
 
       const rate = (z) => Math.round((z.delivered / Math.max(1, z.flow)) * 100);
+      const totalFailedOf = (z) =>
+        Number(
+          z.totalFailed ??
+            (Number(z.failed) || 0) + (Number(z.cancelled) || 0)
+        );
       function cellName(zone, center) {
-        const list =
-          Array.isArray(zone.neighborhoods) && zone.neighborhoods.length
-            ? zone.neighborhoods
-            : Array.isArray(zone.hotspots)
-              ? zone.hotspots.map((h) => ({ name: h.label, lat: h.lat, lng: h.lng }))
-              : [];
+        const list = [];
+        (Array.isArray(zone.clusters) ? zone.clusters : []).forEach((c) => {
+          if (Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng))) {
+            list.push({ name: c.label, lat: Number(c.lat), lng: Number(c.lng) });
+          }
+        });
+        (Array.isArray(zone.neighborhoods) ? zone.neighborhoods : []).forEach((n) => {
+          if (!list.some((x) => x.name === n.name)) list.push(n);
+        });
         if (!list.length) return zone.name;
         let best = list[0];
         let bestD = Infinity;
@@ -1126,7 +1149,9 @@
             best = n;
           }
         }
-        return best.name;
+        // Au-delà de ~3 km du quartier connu, on garde le nom de la zone
+        // plutôt que d'étiqueter une cellule avec un quartier faux.
+        return bestD <= 0.0009 ? best.name : zone.name;
       }
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -1195,6 +1220,17 @@
         return simplifyRing(ring, 240);
       }
 
+      function ringCoversTreatment(ring, points) {
+        const valid = (Array.isArray(points) ? points : []).filter(
+          (p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng))
+        );
+        if (!valid.length || !Array.isArray(ring) || ring.length < 4) return true;
+        const inside = valid.filter((p) =>
+          pointInLatLngRing(Number(p.lat), Number(p.lng), ring)
+        ).length;
+        return inside / valid.length >= 0.8;
+      }
+
       function fallbackRing(bounds) {
         const south = bounds[0][0];
         const west = bounds[0][1];
@@ -1226,8 +1262,14 @@
             continue;
           }
           try {
-            zone.ring = await fetchBoundary(zone.query);
-            cache[zone.id] = { ts: Date.now(), ring: zone.ring };
+            const fetched = await fetchBoundary(zone.query);
+            if (ringCoversTreatment(fetched, zone.treatment)) {
+              zone.ring = fetched;
+              cache[zone.id] = { ts: Date.now(), ring: zone.ring };
+            } else {
+              console.warn("Limite incohérente avec les GPS pour", zone.name, "→ emprise réelle");
+              zone.ring = fallbackRing(zone.bounds);
+            }
           } catch (err) {
             console.warn("Limite introuvable pour", zone.name, err);
             zone.ring = fallbackRing(zone.bounds);
@@ -1315,11 +1357,6 @@
         return seeds;
       }
 
-      function pseudo(seed, i, j) {
-        const x = Math.sin(seed * 37.13 + i * 17.71 + j * 11.37) * 10000;
-        return x - Math.floor(x);
-      }
-
       function buildCells(zone) {
         const ring = zone.ring;
         const lat0 = ring.reduce((a, p) => a + p[1], 0) / ring.length;
@@ -1327,7 +1364,12 @@
         const toPlane = ([lng, lat]) => [lng * cos, lat];
         const fromPlane = ([x, y]) => [y, x / cos]; // [lat, lng] Leaflet
         const ringPlane = ring.map(toPlane);
-        const target = Math.min(42, Math.max(18, Math.round(zone.flow / 6) + (zone.cellBoost || 0)));
+        const realPoints = (Array.isArray(zone.treatment) ? zone.treatment : []).filter(
+          (p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng))
+        );
+        // Sans GPS réel, on ne fabrique aucune cellule ni aucun chiffre.
+        if (!realPoints.length) return { cells: [], treatment: [] };
+        const target = Math.min(40, Math.max(6, Math.ceil(realPoints.length / 8)));
         const clusterPlane = (Array.isArray(zone.clusters) ? zone.clusters : [])
           .map((c) => toPlane([c.lng, c.lat]))
           .filter((p) => pointInRing(p, ringPlane));
@@ -1358,22 +1400,17 @@
             const outer = poly[0];
             if (!outer || outer.length < 4) return;
             const latlngs = outer.map(([x, y]) => fromPlane([x, y]));
-            const p = pseudo(zone.seed, i, 0);
-            const orders = 4 + Math.floor(p * 12);
-            const p2 = pseudo(zone.seed + 19, i, 3);
-            const rejected = p2 > 0.8 ? Math.max(2, Math.floor(orders * (0.3 + p2 * 0.3))) : 0;
-            const delivered = Math.max(0, orders - rejected - Math.floor(orders * 0.12));
-            const kind = rejected / Math.max(1, orders) > 0.42 ? "bad" : rejected / Math.max(1, orders) > 0.2 ? "warn" : "ok";
             const centerLat = latlngs.reduce((a, q) => a + q[0], 0) / latlngs.length;
             const centerLng = latlngs.reduce((a, q) => a + q[1], 0) / latlngs.length;
+            // Compteurs à zéro : ils seront remplis uniquement par les points GPS réels.
             cells.push({
               ring: latlngs,
               planeRing: outer,
               center: [centerLat, centerLng],
-              orders,
-              rejected,
-              delivered,
-              kind,
+              orders: 0,
+              rejected: 0,
+              delivered: 0,
+              kind: "neutral",
               hot: false,
             });
           });
@@ -1417,59 +1454,40 @@
             targetCell = best;
           }
           if (targetCell) {
+            // Le point chaud est réel ; ses totaux restent affichés séparément
+            // pour ne pas mélanger les colis géolocalisés et les colis du quartier.
             targetCell.hot = true;
             targetCell.hotspot = h;
-            targetCell.orders = Math.max(targetCell.orders, h.total);
-            targetCell.rejected = Math.max(targetCell.rejected, h.failures);
-            targetCell.kind = "bad";
           }
         });
 
-        return { cells, treatment: buildTreatment(zone, cells, toPlane, fromPlane) };
+        return { cells, treatment: buildTreatment(zone) };
       }
 
-      function randomPointInCell(cell, rand) {
-        const { minX, minY, maxX, maxY } = bboxOf(cell.planeRing);
-        for (let k = 0; k < 30; k++) {
-          const x = minX + rand() * (maxX - minX);
-          const y = minY + rand() * (maxY - minY);
-          if (pointInRing([x, y], cell.planeRing)) return [x, y];
-        }
-        return cell.planeRing[Math.floor(cell.planeRing.length / 2)];
-      }
-
-      function buildTreatment(zone, cells, toPlane, fromPlane) {
-        if (Array.isArray(zone.treatment) && zone.treatment.length) {
-          return zone.treatment
-            .filter((p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)))
-            .map((p) => ({
-              lat: Number(p.lat),
-              lng: Number(p.lng),
-              status: p.status || "inprogress",
-              orderId: p.orderId || "",
-            }));
-        }
-        if (!cells.length) return [];
-        const rand = mulberry32(zone.seed + 77);
-        const points = [];
-        const count = 18;
-        for (let i = 0; i < count; i++) {
-          const cell = cells[Math.floor(rand() * cells.length)];
-          const [x, y] = randomPointInCell(cell, rand);
-          const [lat, lng] = fromPlane([x, y]);
-          const r = rand();
-          const status = r < 0.56 ? "delivered" : r < 0.76 ? "inprogress" : r < 0.9 ? "rejected" : "cancelled";
-          points.push({
-            lat,
-            lng,
-            status,
-            orderId: 10200 + Math.floor(rand() * 80),
-          });
-        }
-        return points;
+      function buildTreatment(zone) {
+        // Uniquement les points GPS réels envoyés par Azify.
+        return (Array.isArray(zone.treatment) ? zone.treatment : [])
+          .filter((p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)))
+          .map((p) => ({
+            lat: Number(p.lat),
+            lng: Number(p.lng),
+            status: p.status || "inprogress",
+            orderId: p.orderId || "",
+          }));
       }
 
       function cellStyle(zone, cell) {
+        // Cellule sans aucun point GPS : neutre, jamais colorée comme livrée.
+        if (!cell.orders && !cell.hot) {
+          return {
+            color: "rgba(109,124,255,.16)",
+            weight: 0.4,
+            opacity: 0.25,
+            fillColor: "#6d7cff",
+            fillOpacity: 0.015,
+            className: "cell plain",
+          };
+        }
         if (state.mode === "analyse") {
           const rejectRate = cell.rejected / Math.max(1, cell.orders);
           const deliveryRate = cell.delivered / Math.max(1, cell.orders);
@@ -1507,7 +1525,8 @@
       function renderCard(zone) {
         const isCut = zone.status === "cut";
         const maxRate = rate(zone);
-        const perCourier = Math.round(zone.flow / Math.max(1, zone.couriers));
+        const hasCouriers = Number(zone.couriers) > 0;
+        const perCourier = hasCouriers ? Math.round(zone.flow / Number(zone.couriers)) : null;
         const anomalies = Array.isArray(zone.anomalies) ? zone.anomalies : [];
         const criticalAnomaly = anomalies.find((a) => a.severity === "critical") || anomalies[0];
         return `
@@ -1520,7 +1539,7 @@
                   ${state.mode === "analyse" ? '<span class="cc" style="border-color:rgba(251,113,133,.4);color:#fecdd3">ANALYSE</span>' : ""}
                   ${zone.extended ? '<span class="cc" style="border-color:rgba(52,211,153,.4);color:#a7f3d0">MAILLE AFFINÉE</span>' : ""}
                 </div>
-                <p class="zone-sub">${zone.team} · ${zone.couriers} livreurs · limites réelles${Number.isFinite(zone.gpsCoverage) ? ` · GPS ${zone.gpsCoverage}%` : ""}</p>
+                <p class="zone-sub">${zone.team} · ${hasCouriers ? `${zone.couriers} livreurs` : "aucun livreur affecté"} · limites réelles${Number.isFinite(zone.gpsCoverage) ? ` · GPS ${zone.gpsCoverage}%` : ""}</p>
               </div>
               <span class="status ${isCut ? "cut" : "active"}"><span class="dot"></span>${isCut ? "FLUX COUPÉ" : "FLUX ACTIF"}</span>
             </div>
@@ -1539,11 +1558,11 @@
                 <div class="stat-grid">
                   <div class="stat"><span>Flux</span><b data-stat="flow">${zone.flow}</b></div>
                   <div class="stat ok"><span>Livrées</span><b data-stat="delivered">${zone.delivered}</b></div>
-                  <div class="stat bad"><span>Rejets</span><b data-stat="failed">${zone.failed}</b></div>
+                  <div class="stat bad"><span>Échecs terrain</span><b data-stat="failed">${zone.failed}</b></div>
                   <div class="stat warn"><span>Annulées</span><b data-stat="cancelled">${zone.cancelled}</b></div>
                   <div class="stat ${maxRate >= 78 ? "ok" : "warn"}"><span>Taux</span><b data-stat="rate">${maxRate}%</b></div>
                   <div class="stat"><span>Cash</span><b data-stat="cash">${Math.round(zone.cash / 1000)}k</b></div>
-                  <div class="stat"><span>Charge</span><b>${perCourier}/liv.</b></div>
+                  <div class="stat"><span>Charge</span><b>${perCourier === null ? "—" : `${perCourier}/liv.`}</b></div>
                 </div>
                 ${renderBars(zone)}
               </aside>
@@ -1572,16 +1591,20 @@
       }
 
       function renderBars(zone) {
-        const bars = [];
-        for (let i = 0; i < 7; i++) {
-          const p = pseudo(zone.seed + 3, i, 2);
-          const h = 16 + Math.floor(p * 20);
-          const fail = Math.floor(h * (0.15 + pseudo(zone.seed, i, 9) * 0.3));
-          bars.push(
-            `<div class="bar" title="J-${6 - i}"><u style="height:${fail}px"></u><i style="height:${Math.max(0, h - fail)}px"></i></div>`
-          );
-        }
-        return `<div class="bars">${bars.join("")}</div><div class="bar-label"><span>J-6</span><span>Aujourd'hui</span></div>`;
+        // Répartition 100 % réelle : livrés / échecs terrain / annulés / en cours.
+        const flow = Math.max(1, Number(zone.flow) || 0);
+        const delivered = Math.max(0, Number(zone.delivered) || 0);
+        const failed = Math.max(0, Number(zone.failed) || 0);
+        const cancelled = Math.max(0, Number(zone.cancelled) || 0);
+        const pending = Math.max(0, flow - delivered - failed - cancelled);
+        const pct = (n) => Math.max(0, Math.min(100, (n / flow) * 100));
+        return `<div class="split-bar" title="Répartition réelle de la période">
+          <i style="width:${pct(delivered)}%"></i>
+          <u style="width:${pct(failed)}%"></u>
+          <b style="width:${pct(cancelled)}%"></b>
+          <s style="width:${pct(pending)}%"></s>
+        </div>
+        <div class="bar-label"><span>Livrés ${delivered}</span><span>Échecs ${failed}</span><span>Annulés ${cancelled}</span></div>`;
       }
 
       function destroyZoneMaps() {
@@ -1603,7 +1626,14 @@
           dragging: !L.Browser.mobile,
         });
         L.tileLayer(currentTileUrl(), { maxZoom: 17 }).addTo(map);
-        map.fitBounds(zone.ring.map(([lng, lat]) => [lat, lng]), { padding: [8, 8] });
+        const realBounds =
+          Array.isArray(zone.bounds) && zone.bounds.length === 2
+            ? [
+                [Number(zone.bounds[0][0]), Number(zone.bounds[0][1])],
+                [Number(zone.bounds[1][0]), Number(zone.bounds[1][1])],
+              ]
+            : zone.ring.map(([lng, lat]) => [lat, lng]);
+        map.fitBounds(realBounds, { padding: [10, 10] });
 
         // Limite réelle de la zone.
         L.polygon(zone.ring.map(([lng, lat]) => [lat, lng]), {
@@ -1617,14 +1647,20 @@
         const built = buildCells(zone);
         const cells = built.cells;
 
+        if (!built.treatment.length) {
+          const note = L.DomUtil.create("div", "map-nogps");
+          note.textContent = "Aucun point GPS sur cette zone — la heatmap est désactivée";
+          map.getContainer().appendChild(note);
+        }
+
         cells.forEach((cell) => {
           const style = cellStyle(zone, cell);
           const name = cellName(zone, cell.center);
           const polygon = L.polygon(cell.ring, style).addTo(map);
           polygon.bindTooltip(
             cell.hot
-              ? `<b>${name}</b><br>${cell.hotspot.label} · ${cell.hotspot.failures} rejets / ${cell.hotspot.total} colis`
-              : `<b>${name}</b><br>${cell.orders} colis · ${cell.rejected} rejet(s) · ${cell.delivered} livrée(s)`,
+              ? `<b>${name}</b><br>${cell.hotspot.label} · ${cell.hotspot.failures} échecs / ${cell.hotspot.total} colis<br><span style="opacity:.75">${cell.orders} point(s) GPS dans la cellule</span>`
+              : `<b>${name}</b><br>${cell.orders} colis GPS · ${cell.rejected} échec(s) · ${cell.delivered} livrée(s)`,
             { sticky: true, className: "zone-tip", direction: "top" }
           );
           if (cell.hot) polygon.bringToFront();
@@ -1713,7 +1749,7 @@
               h.label +
               " · " +
               h.failures +
-              " rejets</span></div>",
+              " échecs</span></div>",
           });
           L.marker([h.lat, h.lng], { icon, zIndexOffset: 1000, interactive: false }).addTo(map);
         });
@@ -1828,7 +1864,7 @@
           if (el) el.textContent = value;
         };
         const totalFlow = zones.reduce((a, z) => a + z.flow, 0);
-        const totalFailed = zones.reduce((a, z) => a + z.failed, 0);
+        const totalFailed = zones.reduce((a, z) => a + totalFailedOf(z), 0);
         const totalDelivered = zones.reduce((a, z) => a + z.delivered, 0);
         const totalCash = zones.reduce((a, z) => a + z.cash, 0);
         set("kpi-zones", String(zones.length));
@@ -1961,7 +1997,7 @@
 
       // ---------- Enquête IA ----------
       function aiContextText(zone) {
-        return `${zone.flow} colis · ${zone.failed} rejets (${Math.round((zone.failed / Math.max(1, zone.flow)) * 100)}%) · ${zone.cancelled} annulations`;
+        return `${zone.flow} colis · ${zone.failed} échecs terrain · ${zone.cancelled} annulés closing · ${totalFailedOf(zone)} échecs totaux (${Math.round((totalFailedOf(zone) / Math.max(1, zone.flow)) * 100)}%)`;
       }
       function anomalyText(zone) {
         const list = Array.isArray(zone.anomalies) ? zone.anomalies : [];
@@ -1976,7 +2012,7 @@
       function aiSummary(zone) {
         const top =
           (Array.isArray(zone.hotspots) ? zone.hotspots.slice().sort((a, b) => b.failures - a.failures) : [])[0] ||
-          { label: zone.name, failures: zone.failed, total: zone.flow };
+          { label: zone.name, failures: totalFailedOf(zone), total: zone.flow };
         const perCourier = Math.round(zone.flow / Math.max(1, zone.couriers));
         return `J'ai ouvert l'enquête terrain sur ${zone.name} (${zone.country}).\n\n${aiContextText(zone)}. Charge moyenne : ${perCourier} colis par livreur.\n\nAnomalies géolocalisées :\n${anomalyText(zone)}\n\nSignal fort : ${top.label} concentre ${top.failures} rejets sur ${top.total} colis. Cause probable : ${zone.cause}\n\nLecture terrain : on ne cherche pas seulement un chiffre, on cherche ce qui bloque physiquement dans la rue (adresse, accès, chantier, marché, inondation, insécurité). Les positions viennent des GPS envoyés par Azify.\n\nPlan recommandé :\n1. ${zone.action}\n2. Vérifier sur la carte les itinéraires et repères GPS des anomalies.\n3. Enquêter sur place tout quartier à 20 rejets ou plus et suivre le taux sur 7 jours.`;
       }
@@ -1985,7 +2021,7 @@
         const perCourier = Math.round(zone.flow / Math.max(1, zone.couriers));
         const top =
           (Array.isArray(zone.hotspots) ? zone.hotspots.slice().sort((a, b) => b.failures - a.failures) : [])[0] ||
-          { label: zone.name, failures: zone.failed, total: zone.flow };
+          { label: zone.name, failures: totalFailedOf(zone), total: zone.flow };
         if (q.includes("anomal") || q.includes("terrain") || q.includes("chantier") || q.includes("quartier")) {
           return `Enquête terrain de ${zone.name} :\n${anomalyText(zone)}\n\nRègle d'alerte : un quartier qui cumule 20 rejets ou plus, plus de 40 % d'échec, ou zéro livraison sur un volume significatif est une anomalie à enquêter sur place. Exemple : si Adidogomé n'a aucune livraison et plus de 20 rejets, ce n'est pas du hasard : il faut vérifier l'accès, l'adresse, un chantier, le marché ou le livreur. Les points GPS affichés viennent des coordonnées Azify ; aucun point n'est inventé.`;
         }
@@ -2054,6 +2090,7 @@
           delivered: zone.delivered,
           cancelled: zone.cancelled,
           failed: zone.failed,
+          totalFailed: totalFailedOf(zone),
           cash: zone.cash,
           lat: zone.lat,
           lng: zone.lng,
@@ -2062,6 +2099,10 @@
           hotspots: zone.hotspots,
           neighborhoods: zone.neighborhoods,
           anomalies: zone.anomalies,
+          treatment: zone.treatment,
+          clusters: zone.clusters,
+          bounds: zone.bounds,
+          query: zone.query,
           cause: zone.cause,
           action: zone.action,
           topReason: zone.topReason,
@@ -2077,7 +2118,7 @@
             const active = z.id === state.aiZone;
             return `<button class="ai-thread-item ${active ? "active" : ""}" data-ai-zone="${z.id}" style="--thread-color:${color}">
               <span class="ai-thread-dot"></span>
-              <span class="ai-thread-item-body"><b>${z.name}</b><span>${z.country} · ${z.flow} colis · ${z.failed} rejets</span></span>
+              <span class="ai-thread-item-body"><b>${z.name}</b><span>${z.country} · ${z.flow} colis · ${totalFailedOf(z)} échecs</span></span>
             </button>`;
           })
           .join("");
@@ -2110,7 +2151,7 @@
         const color = colorForZone(zone);
         $("ai-title").textContent = `${zone.country} · ${zone.name}`;
         $("ai-ctx-flow").textContent = zone.flow;
-        $("ai-ctx-failed").textContent = zone.failed;
+        $("ai-ctx-failed").textContent = totalFailedOf(zone);
         $("ai-ctx-rate").textContent = rate(zone) + "%";
         $("ai-zone-select").value = zone.id;
         const dot = $("ai-thread-dot");
@@ -2267,11 +2308,13 @@
           state.theme === "light" || modalBasemap === "light" || modalBasemap === "satellite";
 
         const hoods =
-          Array.isArray(zone.neighborhoods) && zone.neighborhoods.length
-            ? zone.neighborhoods
-            : Array.isArray(zone.hotspots)
-              ? zone.hotspots.map((h) => ({ name: h.label, lat: h.lat, lng: h.lng }))
-              : [];
+          Array.isArray(zone.clusters) && zone.clusters.length
+            ? zone.clusters.map((c) => ({ name: c.label, lat: c.lat, lng: c.lng }))
+            : Array.isArray(zone.neighborhoods) && zone.neighborhoods.length
+              ? zone.neighborhoods
+              : Array.isArray(zone.hotspots)
+                ? zone.hotspots.map((h) => ({ name: h.label, lat: h.lat, lng: h.lng }))
+                : [];
         const labelIndexes = new Set();
         if (hoods.length) {
           const bestByHood = new Map();
@@ -2285,7 +2328,7 @@
                 best = h;
               }
             }
-            if (best) {
+            if (best && bestD <= 0.0009) {
               const prev = bestByHood.get(best.name);
               if (!prev || bestD < prev.d) bestByHood.set(best.name, { idx, d: bestD });
             }
@@ -2473,7 +2516,7 @@
             h.label +
             " · " +
             h.failures +
-            " rejets</span>";
+            " échecs</span>";
           modalMarkers.push(
             new maplibregl.Marker({
               element: el,
@@ -2545,7 +2588,7 @@
           <div class="stat-grid">
             <div class="stat"><span>Flux</span><b>${zone.flow}</b></div>
             <div class="stat ok"><span>Livrées</span><b>${zone.delivered}</b></div>
-            <div class="stat bad"><span>Rejets</span><b>${zone.failed}</b></div>
+            <div class="stat bad"><span>Échecs terrain</span><b>${zone.failed}</b></div>
             <div class="stat warn"><span>Annulées</span><b>${zone.cancelled}</b></div>
             <div class="stat ${maxRate >= 78 ? "ok" : "warn"}"><span>Taux</span><b>${maxRate}%</b></div>
             <div class="stat"><span>Cash</span><b>${Math.round(zone.cash / 1000)}k</b></div>
@@ -2598,15 +2641,21 @@
         });
         modalMap.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
         modalMap.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
-        const lngs = zone.ring.map((p) => p[0]);
-        const lats = zone.ring.map((p) => p[1]);
-        modalMap.fitBounds(
-          [
-            [Math.min(...lngs), Math.min(...lats)],
-            [Math.max(...lngs), Math.max(...lats)],
-          ],
-          { padding: 40, duration: 0 }
-        );
+        const fit =
+          Array.isArray(zone.bounds) && zone.bounds.length === 2
+            ? [
+                [Number(zone.bounds[0][1]), Number(zone.bounds[0][0])],
+                [Number(zone.bounds[1][1]), Number(zone.bounds[1][0])],
+              ]
+            : (() => {
+                const lngs = zone.ring.map((p) => p[0]);
+                const lats = zone.ring.map((p) => p[1]);
+                return [
+                  [Math.min(...lngs), Math.min(...lats)],
+                  [Math.max(...lngs), Math.max(...lats)],
+                ];
+              })();
+        modalMap.fitBounds(fit, { padding: 40, duration: 0 });
         modalPopup = new maplibregl.Popup({ closeButton: false, closeOnClick: false });
         modalMap.on("load", () => mapLibreAddLayers(zone));
         setTimeout(() => modalMap && modalMap.resize(), 150);
@@ -2657,34 +2706,37 @@
         toastTimer = setTimeout(() => el.classList.remove("show"), 2400);
       }
 
-      // Simulation live : uniquement en flux/traitement.
-      setInterval(() => {
-        if (state.mode === "analyse") return;
-        zones.forEach((z) => {
-          if (z.status !== "active") return;
-          z.flow += Math.floor(Math.random() * 3);
-          z.delivered += Math.random() > 0.35 ? 1 : 0;
-          z.failed += Math.random() > 0.8 ? 1 : 0;
-          z.cancelled += Math.random() > 0.9 ? 1 : 0;
-          z.cash += 8000 + Math.floor(Math.random() * 42000);
-        });
-        updateKpis();
-        updateDiagnostics();
-        zones.forEach((z) => {
-          const card = document.querySelector('[data-zone="' + z.id + '"]');
-          if (!card) return;
-          const set = (key, value) => {
-            const el = card.querySelector('[data-stat="' + key + '"]');
-            if (el) el.textContent = value;
-          };
-          set("flow", z.flow);
-          set("delivered", z.delivered);
-          set("failed", z.failed);
-          set("cancelled", z.cancelled);
-          set("rate", rate(z) + "%");
-          set("cash", Math.round(z.cash / 1000) + "k");
-        });
-      }, 4200);
+      // Aucune simulation dans le cockpit : les chiffres ne bougent que
+      // lorsqu'une vraie commande arrive ou change de statut.
+      if (!EMBEDDED && document.body.dataset.dataSource !== "live") {
+        setInterval(() => {
+          if (state.mode === "analyse") return;
+          zones.forEach((z) => {
+            if (z.status !== "active") return;
+            z.flow += Math.floor(Math.random() * 3);
+            z.delivered += Math.random() > 0.35 ? 1 : 0;
+            z.failed += Math.random() > 0.8 ? 1 : 0;
+            z.cancelled += Math.random() > 0.9 ? 1 : 0;
+            z.cash += 8000 + Math.floor(Math.random() * 42000);
+          });
+          updateKpis();
+          updateDiagnostics();
+          zones.forEach((z) => {
+            const card = document.querySelector('[data-zone="' + z.id + '"]');
+            if (!card) return;
+            const set = (key, value) => {
+              const el = card.querySelector('[data-stat="' + key + '"]');
+              if (el) el.textContent = value;
+            };
+            set("flow", z.flow);
+            set("delivered", z.delivered);
+            set("failed", z.failed);
+            set("cancelled", z.cancelled);
+            set("rate", rate(z) + "%");
+            set("cash", Math.round(z.cash / 1000) + "k");
+          });
+        }, 4200);
+      }
 
       (async function init() {
         let savedTheme = "dark";
