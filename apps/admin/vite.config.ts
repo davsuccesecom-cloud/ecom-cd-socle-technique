@@ -60,7 +60,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        cacheId: "waritrack-admin-v22-livreurs-reels",
+        cacheId: "waritrack-admin-v23-statuts-exclusifs",
         globPatterns: ["**/*.{js,css,html,png,svg,ico,woff2,mp3}"],
         globIgnores: ["**/firebase-messaging-sw.js"],
         navigateFallback: "/index.html",

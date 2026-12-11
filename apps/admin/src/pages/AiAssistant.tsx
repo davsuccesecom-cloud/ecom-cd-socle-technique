@@ -1033,8 +1033,10 @@ export default function AiAssistant({
       const entry = getOrCreate(rawCountry);
 
       const isDelivered = o.statutLivreur === "livre" || o.statutCloseuse === "livre";
-      const isRejected = o.statutCloseuse === "rejete";
-      const isInjoignable = o.statutCloseuse === "injoignable" || o.statutLivreur === "injoignable";
+      // Statuts exclusifs : une commande livrée ne compte pas comme rejet.
+      const isRejected = !isDelivered && o.statutCloseuse === "rejete";
+      const isInjoignable =
+        !isDelivered && !isRejected && (o.statutCloseuse === "injoignable" || o.statutLivreur === "injoignable");
       const isProcessed = isDelivered || isRejected || isInjoignable || o.statutCloseuse === "en_cours" || o.statutCloseuse === "programme";
 
       if (isProcessed) entry.totalProcessed += 1;
@@ -1043,25 +1045,27 @@ export default function AiAssistant({
       if (isInjoignable) entry.unreachableCount += 1;
 
       // Motifs de rejet closeuse (jamais de motif inventé)
-      const closeuseReason = cleanReasonText(o.rejectionReason);
-      if (closeuseReason) {
-        entry.rejectionReasons[closeuseReason] = (entry.rejectionReasons[closeuseReason] || 0) + 1;
-      } else if (isRejected) {
-        const r = "Motif non renseigné — rejet closing";
-        entry.rejectionReasons[r] = (entry.rejectionReasons[r] || 0) + 1;
-      } else if (isInjoignable) {
-        const r = "Motif non renseigné — injoignable";
-        entry.rejectionReasons[r] = (entry.rejectionReasons[r] || 0) + 1;
-      }
+      if (!isDelivered) {
+        const closeuseReason = cleanReasonText(o.rejectionReason);
+        if (closeuseReason) {
+          entry.rejectionReasons[closeuseReason] = (entry.rejectionReasons[closeuseReason] || 0) + 1;
+        } else if (isRejected) {
+          const r = "Motif non renseigné — rejet closing";
+          entry.rejectionReasons[r] = (entry.rejectionReasons[r] || 0) + 1;
+        } else if (isInjoignable) {
+          const r = "Motif non renseigné — injoignable";
+          entry.rejectionReasons[r] = (entry.rejectionReasons[r] || 0) + 1;
+        }
 
-      // Motifs d'échec livraison terrain (jamais de motif inventé)
-      const terrainReason = cleanReasonText(o.deliveryFailureReason);
-      if (terrainReason) {
-        entry.deliveryFailureReasons[terrainReason] =
-          (entry.deliveryFailureReasons[terrainReason] || 0) + 1;
-      } else if (o.statutLivreur === "injoignable") {
-        const dfr = "Motif non renseigné — injoignable terrain";
-        entry.deliveryFailureReasons[dfr] = (entry.deliveryFailureReasons[dfr] || 0) + 1;
+        // Motifs d'échec livraison terrain (jamais de motif inventé)
+        const terrainReason = cleanReasonText(o.deliveryFailureReason);
+        if (terrainReason) {
+          entry.deliveryFailureReasons[terrainReason] =
+            (entry.deliveryFailureReasons[terrainReason] || 0) + 1;
+        } else if (o.statutLivreur === "injoignable") {
+          const dfr = "Motif non renseigné — injoignable terrain";
+          entry.deliveryFailureReasons[dfr] = (entry.deliveryFailureReasons[dfr] || 0) + 1;
+        }
       }
 
       // Notes de terrain libres (closeuses et livreurs)
@@ -1256,9 +1260,14 @@ export default function AiAssistant({
     const confirmedOrders = orders.filter(isConfirmedOrder).length;
     const deliveredOrders = orders.filter(isDeliveredOrder).length;
     const injoignableOrders = orders.filter(
-      (o) => o.statutCloseuse === "injoignable" || o.statutLivreur === "injoignable"
+      (o) =>
+        !isDeliveredOrder(o) &&
+        o.statutCloseuse !== "rejete" &&
+        (o.statutCloseuse === "injoignable" || o.statutLivreur === "injoignable")
     ).length;
-    const rejectedOrders = orders.filter((o) => o.statutCloseuse === "rejete").length;
+    const rejectedOrders = orders.filter(
+      (o) => !isDeliveredOrder(o) && o.statutCloseuse === "rejete"
+    ).length;
     const revenue = orders
       .filter(isDeliveredOrder)
       .reduce((acc, o) => acc + (o.amount || 0), 0);
@@ -1469,7 +1478,8 @@ export default function AiAssistant({
         cityMap[city].lngSum += lng;
         cityMap[city].coordCount += 1;
       }
-      if (o.statutLivreur === "livre" || o.statutCloseuse === "livre") {
+      const isDeliveredOrder = o.statutLivreur === "livre" || o.statutCloseuse === "livre";
+      if (isDeliveredOrder) {
         cityMap[city].delivered += 1;
         cityMap[city].revenue += o.amount || 0;
       } else if (o.statutLivreur === "en_route" || o.statutLivreur === "recu" || o.statutCloseuse === "en_cours") {
@@ -1478,6 +1488,7 @@ export default function AiAssistant({
         cityMap[city].rejected += 1;
       }
 
+      if (isDeliveredOrder) return;
       const closeuseReason = cleanReasonText(o.rejectionReason);
       if (closeuseReason) {
         rejectionMap[closeuseReason] = (rejectionMap[closeuseReason] || 0) + 1;
@@ -1508,7 +1519,7 @@ export default function AiAssistant({
       .filter(([, d]) => d.coordCount > 0 && d.total >= 3)
       .map(([label, d]) => {
         const failRate = Math.round((d.rejected / Math.max(1, d.total)) * 100);
-        const noDelivery = d.delivered === 0 && d.rejected >= 3;
+        const noDelivery = d.delivered === 0 && d.total >= 5;
         let severity: "critical" | "watch" | null = null;
         if (d.rejected >= 20 || failRate >= 40 || noDelivery) severity = "critical";
         else if (failRate >= 25 && d.rejected >= 3) severity = "watch";
