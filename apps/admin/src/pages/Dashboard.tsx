@@ -559,7 +559,11 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
         {/* Global Top Header Bar : Équilibré et structuré, recherche en haut avant raccourcis */}
         <header
           className={`border-b border-surface-border ${
-            page === "ai_assistant" ? "mb-2 pb-2.5" : "mb-4 pb-3.5 space-y-3"
+            page === "zone_intelligence"
+              ? "mb-3 mx-4 pt-4 pb-3 md:mx-6"
+              : page === "ai_assistant"
+                ? "mb-2 pb-2.5"
+                : "mb-4 pb-3.5 space-y-3"
           }`}
         >
           {/* Ligne 1 : Titre de la page à gauche, Recherche, Utilitaires et Thème à droite */}
