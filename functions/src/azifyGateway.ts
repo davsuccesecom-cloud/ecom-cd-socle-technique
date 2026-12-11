@@ -53,6 +53,20 @@ function parseJsonBody(req: any): any {
 }
 
 /**
+ * Récupère une valeur de tracking (_fbp, _fbc, fbclid…) dans les attributs
+ * de note Azify/Shopify, où elle est parfois stockée au lieu d'être à la racine.
+ */
+function pickTrackingNote(source: any, pattern: RegExp): string {
+  const attrs = Array.isArray(source?.note_attributes)
+    ? source.note_attributes
+    : Array.isArray(source?.noteAttributes)
+      ? source.noteAttributes
+      : [];
+  const hit = attrs.find((a: any) => pattern.test(String(a?.name ?? a?.key ?? "")));
+  return hit ? String(hit?.value ?? "").trim() : "";
+}
+
+/**
  * Passerelle d'API Cloud Fonction Azify <-> WariTrack
  * Région: us-central1 (haute disponibilité réseau avec Vercel)
  *
@@ -1716,9 +1730,10 @@ export const azifyGateway = onRequest(
           const pricingInfo = calculateOrderPricing(item);
           const qtyInfo = extractQuantityAndItems(item);
 
-          const fbclid = String(item.fbclid || item.tracking?.fbclid || "").trim();
-          const fbp = String(item.fbp || item._fbp || item.tracking?.fbp || "").trim();
-          const fbc = String(item.fbc || item._fbc || item.tracking?.fbc || (fbclid ? `fb.1.${now}.${fbclid}` : "")).trim();
+          const fbclid = String(item.fbclid || item.tracking?.fbclid || pickTrackingNote(item, /fbclid/i) || "").trim();
+          const fbp = String(item.fbp || item._fbp || item.tracking?.fbp || pickTrackingNote(item, /^_?fbp$/i) || "").trim();
+          const fbc = String(item.fbc || item._fbc || item.tracking?.fbc || pickTrackingNote(item, /^_?fbc$/i) || (fbclid ? `fb.1.${now}.${fbclid}` : "")).trim();
+          const hasMetaSignal = Boolean(fbp || fbc || fbclid);
           const clientIp = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || item.ip || item.browserIp || "").split(",")[0].trim();
           const userAgent = String(req.headers["user-agent"] || item.userAgent || "").trim();
           const isTestOrder = Boolean(item.isTest || item.is_test || item.capiTestCode || item.capi_test_code);
@@ -1767,7 +1782,7 @@ export const azifyGateway = onRequest(
             statutLivreur: null,
             temperature: "hot",
             trafficSource: isMetaAds ? "meta_ads" : "organique",
-            capiIsolated: isMetaAds ? false : true,
+            capiIsolated: hasMetaSignal ? false : !isMetaAds,
             browserIp: clientIp || null,
             userAgent: userAgent || null,
             shopifyData: {
@@ -2164,9 +2179,10 @@ export const azifyGateway = onRequest(
         const pricingInfo = calculateOrderPricing(root);
         const qtyInfo = extractQuantityAndItems(root);
 
-        const fbclid = String(root.fbclid || root.tracking?.fbclid || "").trim();
-        const fbp = String(root.fbp || root._fbp || root.tracking?.fbp || "").trim();
-        const fbc = String(root.fbc || root._fbc || root.tracking?.fbc || (fbclid ? `fb.1.${Date.now()}.${fbclid}` : "")).trim();
+        const fbclid = String(root.fbclid || root.tracking?.fbclid || pickTrackingNote(root, /fbclid/i) || "").trim();
+        const fbp = String(root.fbp || root._fbp || root.tracking?.fbp || pickTrackingNote(root, /^_?fbp$/i) || "").trim();
+        const fbc = String(root.fbc || root._fbc || root.tracking?.fbc || pickTrackingNote(root, /^_?fbc$/i) || (fbclid ? `fb.1.${Date.now()}.${fbclid}` : "")).trim();
+        const hasMetaSignal = Boolean(fbp || fbc || fbclid);
         const clientIp = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || root.ip || root.browserIp || "").split(",")[0].trim();
         const userAgent = String(req.headers["user-agent"] || root.userAgent || "").trim();
         const isTestOrder = Boolean(root.isTest || root.is_test || root.capiTestCode || root.capi_test_code || (root.tracking && root.tracking.isTest));
@@ -2223,7 +2239,7 @@ export const azifyGateway = onRequest(
           reminderAt: null,
           temperature: "hot",
           trafficSource: isMetaAds ? "meta_ads" : "organique",
-          capiIsolated: isMetaAds ? false : true,
+          capiIsolated: hasMetaSignal ? false : !isMetaAds,
           browserIp: clientIp || null,
           userAgent: userAgent || null,
           shopifyData: {

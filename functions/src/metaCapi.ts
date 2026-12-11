@@ -11,6 +11,39 @@ export function isValidMetaPixelId(value: unknown): value is string {
   return /^\d{8,20}$/.test(String(value ?? "").trim());
 }
 
+/**
+ * Vrai dès qu'une commande porte un identifiant de clic Meta réel.
+ * fbc/fbclid prouvent un clic publicitaire ; fbp est le cookie navigateur
+ * Meta. Ces signaux priment sur le libellé organique/TikTok de la commande :
+ * une commande qui a un clic Meta doit partir au pixel, même si sa source
+ * commerciale a été classée autrement.
+ */
+export function hasMetaClickSignal(input: any): boolean {
+  if (!input) return false;
+  const shop = input.shopifyData || {};
+  const attrs = Array.isArray(shop.noteAttributes)
+    ? shop.noteAttributes
+    : Array.isArray(input.noteAttributes)
+      ? input.noteAttributes
+      : [];
+  const note = (pattern: RegExp): string => {
+    const hit = attrs.find((a: any) => pattern.test(String(a?.name ?? a?.key ?? "")));
+    return hit ? String(hit?.value ?? "").trim() : "";
+  };
+  const values: unknown[] = [
+    input.fbc,
+    shop.fbc,
+    note(/^_?fbc$/i),
+    input.fbclid,
+    shop.fbclid,
+    note(/fbclid/i),
+    input.fbp,
+    shop.fbp,
+    note(/^_?fbp$/i),
+  ];
+  return values.some((value) => String(value ?? "").trim().length > 0);
+}
+
 export interface MetaCapiConfig {
   enabled: boolean;
   pixelId: string;

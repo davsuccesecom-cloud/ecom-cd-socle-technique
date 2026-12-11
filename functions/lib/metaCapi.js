@@ -35,6 +35,7 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AFRICAN_CURRENCIES = exports.ALL_54_AFRICAN_DIAL_CODES = exports.ALL_54_AFRICAN_COUNTRIES_MAP = void 0;
 exports.isValidMetaPixelId = isValidMetaPixelId;
+exports.hasMetaClickSignal = hasMetaClickSignal;
 exports.normalizeCurrency = normalizeCurrency;
 exports.normalizeCountryCode = normalizeCountryCode;
 exports.cleanPhoneForMeta = cleanPhoneForMeta;
@@ -51,6 +52,39 @@ const libphonenumber_js_1 = require("libphonenumber-js");
  */
 function isValidMetaPixelId(value) {
     return /^\d{8,20}$/.test(String(value ?? "").trim());
+}
+/**
+ * Vrai dès qu'une commande porte un identifiant de clic Meta réel.
+ * fbc/fbclid prouvent un clic publicitaire ; fbp est le cookie navigateur
+ * Meta. Ces signaux priment sur le libellé organique/TikTok de la commande :
+ * une commande qui a un clic Meta doit partir au pixel, même si sa source
+ * commerciale a été classée autrement.
+ */
+function hasMetaClickSignal(input) {
+    if (!input)
+        return false;
+    const shop = input.shopifyData || {};
+    const attrs = Array.isArray(shop.noteAttributes)
+        ? shop.noteAttributes
+        : Array.isArray(input.noteAttributes)
+            ? input.noteAttributes
+            : [];
+    const note = (pattern) => {
+        const hit = attrs.find((a) => pattern.test(String(a?.name ?? a?.key ?? "")));
+        return hit ? String(hit?.value ?? "").trim() : "";
+    };
+    const values = [
+        input.fbc,
+        shop.fbc,
+        note(/^_?fbc$/i),
+        input.fbclid,
+        shop.fbclid,
+        note(/fbclid/i),
+        input.fbp,
+        shop.fbp,
+        note(/^_?fbp$/i),
+    ];
+    return values.some((value) => String(value ?? "").trim().length > 0);
 }
 function sha256(str) {
     if (!str)

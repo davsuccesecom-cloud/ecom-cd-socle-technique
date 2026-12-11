@@ -131,27 +131,45 @@ function formatDate(ts: number) {
 }
 
 export function getEffectiveTrafficSource(order: Order): "meta_ads" | "tiktok_ads" | "google_ads" | "organique" | "acces_libre_site" {
-  if (order.isDuplicatePhone || order.trafficSource === "acces_libre_site") return "acces_libre_site";
+  if (order.isDuplicatePhone) return "acces_libre_site";
+
+  const sData = order.shopifyData;
+  const raw = order as any;
+  // Un clic Meta réel (fbc/fbclid) prime sur un libellé organique/TikTok erroné.
+  const hasMetaClickProof = Boolean(
+    (sData?.fbc && String(sData.fbc).startsWith("fb.")) ||
+    sData?.fbclid ||
+    raw.fbc ||
+    raw.fbclid ||
+    ["facebook", "fb", "instagram", "ig", "meta"].some((s) =>
+      String(sData?.utm?.source || "").toLowerCase().includes(s)
+    )
+  );
+  if (hasMetaClickProof) return "meta_ads";
+
+  if (order.trafficSource === "acces_libre_site") return "acces_libre_site";
   if (order.trafficSource === "tiktok_ads") return "tiktok_ads";
   if (order.trafficSource === "google_ads") return "google_ads";
   if (order.trafficSource === "organique") return "organique";
-
-  // Si marqué meta_ads, vérifier si la commande comporte une preuve réelle de clic publicitaire ou UTM Meta
-  if (order.trafficSource === "meta_ads") {
-    const sData = order.shopifyData;
-    const hasMetaProof = Boolean(
-      (sData?.fbc && sData.fbc.startsWith("fb.1.")) ||
-      sData?.fbclid ||
-      ["facebook", "fb", "instagram", "ig", "meta"].some((s) => String(sData?.utm?.source || "").toLowerCase().includes(s))
-    );
-    // Si aucune preuve Meta n'existe et que la commande provient de Shopify/site
-    if (!hasMetaProof && sData) {
-      return "organique";
-    }
-    return "meta_ads";
-  }
+  if (order.trafficSource === "meta_ads") return "meta_ads";
 
   return "organique";
+}
+
+/**
+ * Éligibilité réelle à l'envoi Meta CAPI : un signal Meta (fbc/fbclid/fbp)
+ * suffit même si la commande est classée organique ou TikTok. Un doublon de
+ * téléphone explicitement détecté reste exclu.
+ */
+export function isMetaCapiEligible(order: Order): boolean {
+  if (order.isDuplicatePhone) return false;
+  const sData = order.shopifyData;
+  const raw = order as any;
+  const hasMetaSignal = Boolean(
+    sData?.fbc || sData?.fbp || sData?.fbclid || raw.fbc || raw.fbp || raw.fbclid
+  );
+  if (hasMetaSignal) return true;
+  return order.trafficSource === "meta_ads" && !order.capiIsolated;
 }
 
 export default function Commandes({
@@ -1436,6 +1454,7 @@ function OrderDetail({
               {/* Attribution & Tracking Réel Multi-Canaux */}
               {(() => {
                 const effSource = getEffectiveTrafficSource(order);
+                const capiEligible = isMetaCapiEligible(order);
                 return (
                   <div className="mt-2 space-y-2 rounded-lg border border-surface-border bg-surface p-3">
                     <div className="flex items-center justify-between">
@@ -1470,8 +1489,12 @@ function OrderDetail({
                     <div className="space-y-1 text-xs">
                       <div className="flex justify-between gap-2 text-slate-400">
                         <span>Statut Meta CAPI :</span>
-                        <span className={effSource !== "meta_ads" ? "text-amber-400 font-medium" : "text-emerald-400 font-medium"}>
-                          {effSource !== "meta_ads" ? "Isolé du Pixel (Non envoyé à Meta)" : "Éligible Meta CAPI (Purchase / Confirmé)"}
+                        <span className={!capiEligible ? "text-amber-400 font-medium" : "text-emerald-400 font-medium"}>
+                          {!capiEligible
+                            ? "Isolé du Pixel (Non envoyé à Meta)"
+                            : order.capiSent
+                            ? "Envoyé à Meta (Purchase)"
+                            : "Éligible Meta CAPI (Purchase / Confirmé)"}
                         </span>
                       </div>
 

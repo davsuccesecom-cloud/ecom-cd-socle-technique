@@ -17,7 +17,7 @@ import {
   getSheetsClient,
 } from "./sheetsSync";
 import { recordCodOrderOutcome } from "./codInsights";
-import { sendMetaPurchaseEvent, sendMetaConfirmedEvent, isValidMetaPixelId } from "./metaCapi";
+import { sendMetaPurchaseEvent, sendMetaConfirmedEvent, isValidMetaPixelId, hasMetaClickSignal } from "./metaCapi";
 import {
   fetchMetaAdAccountsAndPixels,
   setupMetaSystemUserAndPixel,
@@ -1552,10 +1552,17 @@ export const onOrderUpdated = onDocumentUpdated(
       // Synchronisation retour vers la vitrine Azify (Statut: Livrée & Encaissée)
       await syncOrderUpdateToAzify(workspaceId, after, "delivered");
 
+      // Une vraie preuve de clic Meta (fbc/fbclid) ou un cookie Meta (fbp)
+      // prime sur le libellé organique/TikTok : la commande doit partir au pixel.
+      const hasMetaSignal = hasMetaClickSignal(after);
+
       // Isolation Meta CAPI pour les numéros doublons ("acces_libre_site") :
       // Si ce numéro a déjà fait l'objet d'un tracking CAPI ou est qualifié en doublon,
       // on l'isole du Pixel Meta et on le considère comme paiement accès libre site.
-      let isPhoneAlreadyTracked = Boolean(after.capiIsolated || after.isDuplicatePhone);
+      // Un capiIsolated hérité d'une ancienne classification est ignoré dès qu'une
+      // preuve Meta réelle existe ; un doublon explicite reste bloqué.
+      let isPhoneAlreadyTracked =
+        Boolean(after.isDuplicatePhone) || (!hasMetaSignal && Boolean(after.capiIsolated));
       if (!isPhoneAlreadyTracked && after.clientPhoneFormatted) {
         try {
           const dupPaidSnap = await db
@@ -1577,9 +1584,10 @@ export const onOrderUpdated = onDocumentUpdated(
         } catch {}
       }
 
-      // Envoi de l'événement officiel Purchase à Meta Conversions API (CAPI) enrichi
-      // Vérification d'attribution stricte : réservé à Meta Ads (fbc/fbclid vérifié),
-      // exclu pour le trafic organique, TikTok Ads, Google Ads ou numéro doublon
+      // Envoi de l'événement officiel Purchase à Meta Conversions API (CAPI) enrichi.
+      // Éligible si la commande est marquée Meta Ads, OU si elle porte un signal
+      // Meta réel (fbc/fbclid/fbp) même classée organique/TikTok. Les doublons
+      // de téléphone déjà trackés restent isolés.
       // Lecture du jeton uniquement dans le secret serveur, jamais dans team.
       const metaAccessToken = team?.metaCapiConfig?.enabled
         ? await getMetaAccessToken(workspaceId, after.teamId)
@@ -1591,7 +1599,11 @@ export const onOrderUpdated = onDocumentUpdated(
         after.shopifyData?.testEventCode ||
         after.shopifyData?.noteAttributes?.some((a: any) => a.name === "capi_test_code" || a.name === "is_test")
       );
-      const isEligibleCapi = (!after.capiIsolated && after.trafficSource === "meta_ads") || isTestOrder;
+      const isEligibleCapi =
+        isTestOrder ||
+        (hasMetaSignal
+          ? !after.isDuplicatePhone
+          : !after.capiIsolated && after.trafficSource === "meta_ads");
 
       // Le pixel réel de l'équipe prime toujours. Un pixelId provenant d'Azify
       // n'est accepté que s'il est numérique (certains marchands envoient leur
@@ -1629,9 +1641,9 @@ export const onOrderUpdated = onDocumentUpdated(
               product: after.product,
               quantity: after.quantity,
               amount: after.amount,
-              fbp: after.shopifyData?.fbp,
-              fbc: after.shopifyData?.fbc,
-              fbclid: after.shopifyData?.fbclid,
+              fbp: after.shopifyData?.fbp || (after as any).fbp,
+              fbc: after.shopifyData?.fbc || (after as any).fbc,
+              fbclid: after.shopifyData?.fbclid || (after as any).fbclid,
               browserIp: after.shopifyData?.browserIp || after.browserIp,
               userAgent: after.shopifyData?.browserUserAgent || after.shopifyData?.userAgent || after.userAgent,
               pageUrl: after.shopifyData?.pageUrl || after.pageUrl,
@@ -1683,14 +1695,16 @@ export const onOrderUpdated = onDocumentUpdated(
       await syncOrderUpdateToAzify(workspaceId, after, "confirmed");
     }
 
-    // Événement CommandeConfirmee vers Meta CAPI lors de la validation closeuse (réservé Meta Ads)
+    // Événement CommandeConfirmee vers Meta CAPI lors de la validation closeuse.
+    // Même règle que Purchase : un signal Meta réel (fbc/fbclid/fbp) suffit,
+    // même si la commande est classée organique/TikTok.
+    const hasMetaSignalConfirmed = hasMetaClickSignal(after);
     if (
       statutCloseuseChanged &&
       (after.statutCloseuse === "en_cours" || after.statutCloseuse === "programme") &&
       !after.capiConfirmedSent &&
-      !after.capiIsolated &&
       !after.isDuplicatePhone &&
-      after.trafficSource === "meta_ads"
+      (hasMetaSignalConfirmed || (!after.capiIsolated && after.trafficSource === "meta_ads"))
     ) {
       const teamSnap = await db.collection("workspaces").doc(workspaceId).collection("teams").doc(after.teamId).get();
       const team = teamSnap.data();
@@ -1724,9 +1738,9 @@ export const onOrderUpdated = onDocumentUpdated(
               product: after.product,
               quantity: after.quantity,
               amount: after.amount,
-              fbp: after.shopifyData?.fbp,
-              fbc: after.shopifyData?.fbc,
-              fbclid: after.shopifyData?.fbclid,
+              fbp: after.shopifyData?.fbp || (after as any).fbp,
+              fbc: after.shopifyData?.fbc || (after as any).fbc,
+              fbclid: after.shopifyData?.fbclid || (after as any).fbclid,
               browserIp: after.shopifyData?.browserIp || after.browserIp,
               userAgent: after.shopifyData?.browserUserAgent || after.shopifyData?.userAgent || after.userAgent,
               pageUrl: after.shopifyData?.pageUrl || after.pageUrl,
