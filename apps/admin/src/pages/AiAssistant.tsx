@@ -36,7 +36,7 @@ import {
   Navigation,
   Target,
   Plus,
-  MessageSquare,
+  X,
 } from "lucide-react";
 import { saveAccountingLedgerEntry, generateClosureFromOrders } from "../lib/accountingLedger";
 import {
@@ -812,6 +812,8 @@ export default function AiAssistant({
   const [threads, setThreads] = useState<AiChatThread[]>([]);
   const [threadsLoaded, setThreadsLoaded] = useState(false);
   const [activeThreadId, setActiveThreadId] = useState(DEFAULT_THREAD_ID);
+  const [deleteThreadTarget, setDeleteThreadTarget] = useState<AiChatThread | null>(null);
+  const [deletingThread, setDeletingThread] = useState(false);
   const [inputPrompt, setInputPrompt] = useState("");
   const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -2383,94 +2385,107 @@ export default function AiAssistant({
     }
   };
 
+  const deleteThread = async (thread: AiChatThread) => {
+    if (!workspaceId) return;
+    setDeletingThread(true);
+    try {
+      const db = getDb();
+      const toDelete = messages.filter(
+        (m) => (m.threadId || DEFAULT_THREAD_ID) === thread.id
+      );
+      for (let i = 0; i < toDelete.length; i += 450) {
+        const batch = writeBatch(db);
+        for (const m of toDelete.slice(i, i + 450)) {
+          batch.delete(doc(db, "workspaces", workspaceId, "aiAssistantChats", m.id));
+        }
+        await batch.commit();
+      }
+      await deleteDoc(doc(db, "workspaces", workspaceId, "aiAssistantThreads", thread.id));
+      setMessages((prev) =>
+        prev.filter((m) => (m.threadId || DEFAULT_THREAD_ID) !== thread.id)
+      );
+      if (activeThreadId === thread.id) setActiveThreadId(DEFAULT_THREAD_ID);
+      setDeleteThreadTarget(null);
+    } catch (err) {
+      setErrorMsg(formatFirebaseError(err).message);
+    } finally {
+      setDeletingThread(false);
+    }
+  };
+
+  const requestDeleteThread = (thread: AiChatThread) => {
+    const count = threadStats[thread.id]?.count || 0;
+    if (count === 0) {
+      void deleteThread(thread);
+      return;
+    }
+    setDeleteThreadTarget(thread);
+  };
+
   return (
     <div className="mx-auto w-full max-w-7xl">
       <div className="flex h-[calc(100dvh-6.25rem)] min-h-[560px] overflow-hidden rounded-2xl border border-surface-border bg-surface-raised shadow-sm">
-        {/* Pages de chat : une page par zone, veille ou sujet */}
-        <aside className="hidden w-60 shrink-0 flex-col border-r border-surface-border bg-surface/30 md:flex">
-          <div className="border-b border-surface-border px-3 py-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                <MessageSquare className="h-3.5 w-3.5 text-brand" />
-                Pages de chat
-              </div>
-              <button
-                type="button"
-                onClick={handleCreateThread}
-                title="Nouvelle page de chat"
-                className="flex h-6 w-6 items-center justify-center rounded-md border border-surface-border bg-surface text-slate-400 transition hover:border-brand/40 hover:text-brand"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <p className="mt-1 text-[10px] leading-relaxed text-slate-500">
-              Une page par zone, veille ou sujet.
-            </p>
-          </div>
-
-          <div className="flex-1 space-y-1 overflow-y-auto p-2">
+        {/* Left / Main Chat Column */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* Onglets des pages d'analyse logistique */}
+          <div className="flex items-center gap-1 overflow-x-auto border-b border-surface-border bg-surface/60 px-2 py-1.5">
+            <span className="mr-1 flex shrink-0 items-center gap-1 text-[9px] font-bold uppercase tracking-[0.14em] text-slate-500">
+              <Truck className="h-3 w-3 text-brand" />
+              Analyse logistique
+            </span>
             {!threadsLoaded ? (
-              <div className="px-2 py-3 text-[10px] text-slate-500">Chargement des pages…</div>
+              <span className="px-2 text-[10px] text-slate-500">Chargement…</span>
             ) : (
               threads.map((t) => {
                 const active = t.id === activeThreadId;
-                const stats = threadStats[t.id] || { count: 0, last: 0 };
                 return (
-                  <button
+                  <div
                     key={t.id}
-                    type="button"
-                    onClick={() => setActiveThreadId(t.id)}
-                    className={`flex w-full items-start gap-2 rounded-xl border px-2 py-2 text-left transition ${
+                    className={`flex shrink-0 items-center gap-1 rounded-t-lg border-b-2 px-2 py-1.5 transition ${
                       active
-                        ? "border-brand/30 bg-brand/10"
-                        : "border-transparent hover:border-surface-border hover:bg-surface/60"
+                        ? "border-brand bg-surface-raised text-slate-100"
+                        : "border-transparent text-slate-400 hover:bg-surface/70 hover:text-slate-200"
                     }`}
                   >
-                    <span
-                      className="mt-0.5 h-8 w-1.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: t.color || "#6d7cff" }}
-                    />
-                    <span className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => setActiveThreadId(t.id)}
+                      className="flex max-w-[180px] items-center gap-1.5"
+                      title={t.title}
+                    >
                       <span
-                        className={`block truncate text-[11px] font-semibold ${
-                          active ? "text-slate-100" : "text-slate-300"
-                        }`}
-                      >
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: t.color || "#6d7cff" }}
+                      />
+                      <span className="truncate text-[10.5px] font-semibold">
                         {t.title || "Nouvelle analyse"}
                       </span>
-                      <span className="mt-0.5 flex items-center gap-1 text-[9.5px] text-slate-500">
-                        <span>{stats.count} msg</span>
-                        {stats.last ? (
-                          <>
-                            <span>·</span>
-                            <span>{formatThreadTime(stats.last)}</span>
-                          </>
-                        ) : null}
-                      </span>
-                    </span>
-                    {t.kind === "vigie" ? (
-                      <BellRing className="mt-1 h-3 w-3 shrink-0 text-amber-400" />
-                    ) : null}
-                  </button>
+                      {t.kind === "vigie" ? (
+                        <BellRing className="h-3 w-3 shrink-0 text-amber-400" />
+                      ) : null}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => requestDeleteThread(t)}
+                      title="Supprimer cette page et son historique"
+                      className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-400"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
                 );
               })
             )}
-          </div>
-
-          <div className="border-t border-surface-border p-2">
             <button
               type="button"
               onClick={handleCreateThread}
-              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-surface-border bg-surface/40 px-2 py-2 text-[10.5px] font-semibold text-slate-400 transition hover:border-brand/40 hover:text-brand"
+              title="Nouvelle page d'analyse"
+              className="ml-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-surface-border bg-surface text-slate-400 transition hover:border-brand/40 hover:text-brand"
             >
               <Plus className="h-3.5 w-3.5" />
-              Nouvelle page
             </button>
           </div>
-        </aside>
 
-        {/* Left / Main Chat Column */}
-        <div className="flex min-w-0 flex-1 flex-col">
           {/* Top Workspace Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-border bg-surface/40 px-4 py-2.5">
             <div className="flex items-center gap-2.5">
@@ -2497,26 +2512,6 @@ export default function AiAssistant({
             </div>
 
             <div className="flex items-center gap-2">
-              <select
-                value={activeThreadId}
-                onChange={(e) => setActiveThreadId(e.target.value)}
-                className="max-w-[130px] rounded-lg border border-surface-border bg-surface px-2 py-1.5 text-[10px] font-medium text-slate-300 outline-none sm:max-w-[180px] md:hidden"
-                aria-label="Changer de page de chat"
-              >
-                {threads.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.title || "Nouvelle analyse"}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={handleCreateThread}
-                title="Nouvelle page de chat"
-                className="flex h-7 w-7 items-center justify-center rounded-lg border border-surface-border bg-surface text-slate-400 transition hover:border-brand/40 hover:text-brand md:hidden"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
               {allTeams.length > 0 && onSelectTeam && (
                 <MarketSelector
                   teams={allTeams}
@@ -2937,6 +2932,19 @@ export default function AiAssistant({
         loading={clearingBusy}
         onConfirm={handleClearHistory}
         onCancel={() => setConfirmClearOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteThreadTarget)}
+        title={`Supprimer la page « ${deleteThreadTarget?.title || ""} » ?`}
+        message="Tous les messages de cette page seront supprimés. Les autres pages, vos commandes, votre comptabilité et la caisse livreurs restent 100 % intacts."
+        confirmLabel="Supprimer la page"
+        danger
+        loading={deletingThread}
+        onConfirm={() => {
+          if (deleteThreadTarget) void deleteThread(deleteThreadTarget);
+        }}
+        onCancel={() => setDeleteThreadTarget(null)}
       />
     </div>
   );
