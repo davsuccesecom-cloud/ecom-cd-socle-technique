@@ -1862,7 +1862,11 @@
         }
 
         if (btn.dataset.action === "investigate") {
-          openAI(zone.id);
+          if (EMBEDDED) {
+            window.parent.postMessage({ type: "WARITRACK_OPEN_AI", zone: zonePayload(zone) }, "*");
+          } else {
+            openAI(zone.id);
+          }
         }
 
         if (btn.dataset.action === "expand-map") {
@@ -2503,7 +2507,11 @@
         $("map-modal-ai").onclick = () => {
           const id = zone.id;
           closeMapModal();
-          openAI(id);
+          if (EMBEDDED) {
+            window.parent.postMessage({ type: "WARITRACK_OPEN_AI", zone: zonePayload(zone) }, "*");
+          } else {
+            openAI(id);
+          }
         };
 
         modalBasemap = state.theme === "light" ? "light" : "dark";

@@ -121,6 +121,78 @@ const SUGGESTIONS = [
   },
 ];
 
+const SUGGESTION_TONES = [
+  "emerald",
+  "sky",
+  "amber",
+  "violet",
+  "rose",
+  "indigo",
+  "cyan",
+  "orange",
+  "teal",
+] as const;
+
+const TONE_STYLES: Record<
+  string,
+  { border: string; bg: string; icon: string; text: string }
+> = {
+  emerald: {
+    border: "border-emerald-500/25",
+    bg: "bg-emerald-500/[0.04]",
+    icon: "border-emerald-500/25 bg-emerald-500/10",
+    text: "text-emerald-400",
+  },
+  sky: {
+    border: "border-sky-500/25",
+    bg: "bg-sky-500/[0.04]",
+    icon: "border-sky-500/25 bg-sky-500/10",
+    text: "text-sky-400",
+  },
+  amber: {
+    border: "border-amber-500/25",
+    bg: "bg-amber-500/[0.04]",
+    icon: "border-amber-500/25 bg-amber-500/10",
+    text: "text-amber-400",
+  },
+  violet: {
+    border: "border-violet-500/25",
+    bg: "bg-violet-500/[0.04]",
+    icon: "border-violet-500/25 bg-violet-500/10",
+    text: "text-violet-400",
+  },
+  rose: {
+    border: "border-rose-500/25",
+    bg: "bg-rose-500/[0.04]",
+    icon: "border-rose-500/25 bg-rose-500/10",
+    text: "text-rose-400",
+  },
+  indigo: {
+    border: "border-indigo-500/25",
+    bg: "bg-indigo-500/[0.04]",
+    icon: "border-indigo-500/25 bg-indigo-500/10",
+    text: "text-indigo-400",
+  },
+  cyan: {
+    border: "border-cyan-500/25",
+    bg: "bg-cyan-500/[0.04]",
+    icon: "border-cyan-500/25 bg-cyan-500/10",
+    text: "text-cyan-400",
+  },
+  orange: {
+    border: "border-orange-500/25",
+    bg: "bg-orange-500/[0.04]",
+    icon: "border-orange-500/25 bg-orange-500/10",
+    text: "text-orange-400",
+  },
+  teal: {
+    border: "border-teal-500/25",
+    bg: "bg-teal-500/[0.04]",
+    icon: "border-teal-500/25 bg-teal-500/10",
+    text: "text-teal-400",
+  },
+};
+
 function renderInline(text: string, keyPrefix: string): ReactNode[] {
   const clean = text
     .replace(/([0-9])\uFE0F?\u20E3/g, "$1.")
@@ -1847,16 +1919,17 @@ export default function AiAssistant({
                     </div>
 
                     <div className="grid gap-3 sm:grid-cols-2">
-                      {SUGGESTIONS.map((s) => {
+                      {SUGGESTIONS.map((s, index) => {
                         const Icon = s.icon;
+                        const tone = TONE_STYLES[SUGGESTION_TONES[index % SUGGESTION_TONES.length]];
                         return (
                           <button
                             key={s.title}
                             type="button"
                             onClick={() => handleSendMessage(s.prompt)}
-                            className="group flex items-start gap-3 rounded-xl border border-surface-border bg-surface/50 p-3.5 text-left transition hover:border-brand/50 hover:bg-surface"
+                            className={`group flex items-start gap-3 rounded-xl border p-3.5 text-left transition hover:border-brand/50 hover:bg-surface ${tone.border} ${tone.bg}`}
                           >
-                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-surface-border bg-surface-raised text-brand group-hover:border-brand/40">
+                            <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${tone.icon} ${tone.text}`}>
                               <Icon className="h-4 w-4" />
                             </div>
                             <div>
@@ -2021,17 +2094,18 @@ export default function AiAssistant({
             <div className="mx-auto w-full max-w-3xl">
               {!isEmpty && (
                 <div className="mb-2 flex gap-1.5 overflow-x-auto pb-1">
-                  {SUGGESTIONS.map((s) => {
+                  {SUGGESTIONS.map((s, index) => {
                     const Icon = s.icon;
+                    const tone = TONE_STYLES[SUGGESTION_TONES[index % SUGGESTION_TONES.length]];
                     return (
                       <button
                         key={s.title}
                         type="button"
                         onClick={() => handleSendMessage(s.prompt)}
                         disabled={loading}
-                        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-surface-border bg-surface-raised px-2.5 py-1 text-xs font-medium text-slate-300 transition hover:border-brand/40 hover:text-slate-100 disabled:opacity-40"
+                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium text-slate-300 transition hover:border-brand/40 hover:text-slate-100 disabled:opacity-40 ${tone.border} ${tone.bg}`}
                       >
-                        <Icon className="h-3 w-3 text-brand" />
+                        <Icon className={`h-3 w-3 ${tone.text}`} />
                         <span>{s.title}</span>
                       </button>
                     );

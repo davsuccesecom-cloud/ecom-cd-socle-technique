@@ -178,15 +178,15 @@ export default function SanteSysteme({
     if (pushDenied.length > 0) {
       list.push({
         level: "critical",
-        title: `${pushDenied.length} employé(s) ont bloqué les notifications`,
-        detail: "Ils ne recevront aucune alerte de commande. Réactivez les notifications sur leur appareil.",
+        title: `${pushDenied.length} employé(s) ne reçoivent plus les alertes`,
+        detail: "Leur téléphone a coupé les notifications. Réactivez-les pour qu'ils reçoivent les nouvelles commandes.",
       });
     }
     if (pushMissing.length > 0) {
       list.push({
         level: "warning",
-        title: `${pushMissing.length} employé(s) sans jeton push`,
-        detail: "Ils n'ont jamais activé les notifications ou leur jeton a expiré. La cloche reste alimentée, pas le téléphone.",
+        title: `${pushMissing.length} employé(s) n'ont pas encore activé les alertes`,
+        detail: "Ils ne reçoivent pas les nouvelles commandes sur leur téléphone. La cloche du cockpit fonctionne, mais pas leur téléphone.",
       });
     }
     if (stuckOrders.length > 0) {
@@ -217,28 +217,28 @@ export default function SanteSysteme({
     {
       label: "Employés joignables",
       value: `${pushReady.length}/${employees.length}`,
-      hint: "Push réellement actif",
+      hint: "Alertes réellement reçues",
       icon: BellRing,
       tone: pushReady.length === employees.length ? "emerald" : "amber",
     },
     {
-      label: "Connexions boutiques",
+      label: "Boutiques connectées",
       value: `${connectedShops.length}/${connections.length}`,
-      hint: "Flux Azify / Shopify",
+      hint: "Envoient bien des commandes",
       icon: Store,
       tone: connectedShops.length === connections.length ? "emerald" : "amber",
     },
     {
-      label: "Colis > 3 h",
+      label: "Livraisons en retard",
       value: String(stuckOrders.length),
-      hint: "En cours de livraison",
+      hint: "En cours depuis plus de 3 h",
       icon: Clock3,
       tone: stuckOrders.length === 0 ? "emerald" : "rose",
     },
     {
-      label: "Alertes sécurité",
+      label: "Accès inhabituels",
       value: String(securityNotifications.length),
-      hint: "Connexions & accès",
+      hint: "Connexions à vérifier",
       icon: ShieldAlert,
       tone: securityNotifications.length === 0 ? "emerald" : "amber",
     },
@@ -259,10 +259,10 @@ export default function SanteSysteme({
             <Activity className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-slate-100">Santé & Sécurité du système</h2>
+            <h2 className="text-sm font-bold text-slate-100">Santé de l'activité</h2>
             <p className="mt-1 text-xs leading-relaxed text-slate-400">
-              Vue temps réel des notifications, des connexions boutiques, des tournées bloquées et
-              des événements d'accès. Aucune donnée client n'est exposée ici.
+              Ce qui fonctionne et ce qui bloque : alertes sur les téléphones, boutiques connectées,
+              livraisons en retard et accès inhabituels. Aucune donnée client n'est exposée ici.
             </p>
           </div>
         </div>
@@ -325,7 +325,7 @@ export default function SanteSysteme({
                       ) : (
                         <WifiOff className="h-3 w-3" />
                       )}
-                      {ok ? "Push actif" : denied ? "Bloquées" : "Sans token"}
+                      {ok ? "Alertes reçues" : denied ? "Téléphone bloqué" : "Pas encore activées"}
                     </span>
                   </li>
                 );

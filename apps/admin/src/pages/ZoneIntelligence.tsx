@@ -11,6 +11,7 @@ interface ZoneIntelligenceProps {
   orders: Order[];
   closeuses: AppUser[];
   livreurs: AppUser[];
+  onInvestigate?: (zone: ZoneData) => void;
 }
 
 interface Hotspot {
@@ -36,7 +37,7 @@ interface ZoneCluster {
   failed: number;
 }
 
-interface ZoneData {
+export interface ZoneData {
   id: string;
   name: string;
   country: string;
@@ -335,6 +336,7 @@ export default function ZoneIntelligence({
   teams,
   orders,
   livreurs,
+  onInvestigate,
 }: ZoneIntelligenceProps) {
   const { theme } = useTheme();
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -377,7 +379,12 @@ export default function ZoneIntelligence({
     const onMessage = async (event: MessageEvent) => {
       if (event.source !== iframeRef.current?.contentWindow) return;
       const data = event.data;
-      if (!data || data.type !== "WARITRACK_AI_ASK") return;
+      if (!data) return;
+      if (data.type === "WARITRACK_OPEN_AI" && data.zone) {
+        onInvestigate?.(data.zone as ZoneData);
+        return;
+      }
+      if (data.type !== "WARITRACK_AI_ASK") return;
       const zone =
         (data.zone as ZoneData | undefined) ||
         zones.find((z) => z.id === data.zoneId);
@@ -430,7 +437,7 @@ export default function ZoneIntelligence({
 
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [zones]);
+  }, [zones, onInvestigate]);
 
   if (!online) {
     return (

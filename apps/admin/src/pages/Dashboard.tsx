@@ -56,7 +56,7 @@ import AiAssistant from "./AiAssistant";
 import ComptabiliteStock from "./ComptabiliteStock";
 import LandingPage from "./LandingPage";
 import SanteSysteme from "./SanteSysteme";
-import ZoneIntelligence from "./ZoneIntelligence";
+import ZoneIntelligence, { type ZoneData } from "./ZoneIntelligence";
 import PeriodSelector, { type Period, periodRangeMs, periodLabel } from "../components/PeriodSelector";
 
 interface DashboardProps {
@@ -498,6 +498,39 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
   const currency = activeTeam?.currency || activeTeam?.metaCapiConfig?.currency || "XOF";
   const headerMeta = PAGE_TITLES[page] ?? PAGE_TITLES.overview;
 
+  const handleZoneInvestigation = (zone: ZoneData) => {
+    const zoneRate = Math.round((zone.delivered / Math.max(1, zone.flow)) * 100);
+    const hotspots = (zone.hotspots || [])
+      .map(
+        (h) =>
+          `- ${h.label} : ${h.failures} rejets / ${h.total} colis — localisation ${h.lat.toFixed(
+            5
+          )}, ${h.lng.toFixed(5)}`
+      )
+      .join("\n");
+    const prompt = `ENQUÊTE LOGISTIQUE TERRAIN — ${zone.name} (${zone.country})
+Équipe : ${zone.team}
+Période analysée : ${periodLabel(period)}
+
+DONNÉES DE LA ZONE
+- Colis : ${zone.flow.toLocaleString("fr-FR")}
+- Livrés : ${zone.delivered.toLocaleString("fr-FR")}
+- Rejets : ${zone.failed.toLocaleString("fr-FR")}
+- Annulations : ${zone.cancelled.toLocaleString("fr-FR")}
+- Taux de livraison : ${zoneRate} %
+- Cash en circulation : ${zone.cash.toLocaleString("fr-FR")} XOF
+- Motif dominant : ${zone.topReason || "non renseigné"}
+- Cause probable : ${zone.cause}
+- Action recommandée : ${zone.action}
+- Points chauds et localisations :
+${hotspots || "- non disponibles"}
+
+MISSION
+Croise le produit, la réactivité, le closing, les motifs de rejet, les notes terrain, les créneaux, les livreurs et les adresses. Identifie les causes racines : est-ce le produit, un closing suspecté, la réactivité, l'adresse ou la couverture livreur ? Distingue clairement les causes et propose un plan d'action priorisé avec les preuves trouvées dans les données. Utilise les données réelles et ne fabrique aucun chiffre.`;
+    setAiInitialPrompt(prompt);
+    setPage("ai_assistant");
+  };
+
   return (
     <div className="min-h-screen bg-surface md:flex">
       <Sidebar
@@ -593,6 +626,13 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
                   onCloseExternal={() => setCommandPaletteOpen(false)}
                   onOpenShortcuts={() => setShowShortcutsModal(true)}
                 />
+              )}
+
+              {/* Période d'analyse : visible sur Zone Intelligence et Analyse Direction */}
+              {(page === "zone_intelligence" || page === "ai_assistant") && (
+                <div className="hidden md:flex items-center">
+                  <PeriodSelector period={period} onChange={setPeriod} />
+                </div>
               )}
 
               {/* Bouton d'aide Raccourcis Clavier */}
@@ -700,7 +740,7 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
               activeTeamId={teamId}
               onSelectTeam={setTeamId}
               onAddMarket={() => setShowAddMarket(true)}
-              orders={allOrders}
+              orders={orders}
               closeuses={closeuses}
               livreurs={livreurs}
               codInsights={codInsights}
@@ -722,9 +762,10 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
             <ZoneIntelligence
               workspaceId={workspaceId}
               teams={teams}
-              orders={allOrders}
+              orders={orders}
               closeuses={closeuses}
               livreurs={livreurs}
+              onInvestigate={handleZoneInvestigation}
             />
           ) : page === "performance" ? (
             <PerformanceEmployes team={activeTeam} closeuses={closeuses} livreurs={livreurs} orders={allOrders} />
