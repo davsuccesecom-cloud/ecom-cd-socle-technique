@@ -469,18 +469,22 @@ function isFinancialAuditReport(content: string): boolean {
  */
 function parseLegacyZonePrompt(content: string): AiInvestigationCard | null {
   if (!/(CONTEXTE DE L'ENQUÊTE|ZONES À FORTE DENSITÉ|MÉTHODE ATTENDUE)/.test(content)) return null;
-  const zoneMatch = content.match(/- Zone\s*:\s*(.+?)\s*\(([A-Z]{2})\)/);
+  const headerMatch = content.match(
+    /(?:ENQUÊTE|ENQUETE) LOGISTIQUE TERRAIN\s*[—–-]\s*(.+?)\s*\(([A-Z]{2})\)/
+  );
+  const zoneMatch = content.match(/- Zone\s*:\s*(.+?)\s*\(([A-Z]{2})\)/) || headerMatch;
   if (!zoneMatch) return null;
 
+  // Les anciens prompts n'avaient pas toujours le préfixe "- ".
   const grab = (label: string) => {
     const safe = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const line = content.match(new RegExp(`^-\\s*${safe}\\s*:\\s*(.+)$`, "m"));
+    const line = content.match(new RegExp(`^\\s*(?:-\\s*)?${safe}\\s*:\\s*(.+)$`, "m"));
     return line ? line[1].trim() : "";
   };
 
-  const question = (content.split(/\n\s*\n/)[0] || "")
-    .replace(/\s+/g, " ")
-    .trim();
+  const question = headerMatch
+    ? "Analyse les refus et trouvons une solution. Enquête sur les zones à forte densité et les causes techniques."
+    : (content.split(/\n\s*\n/)[0] || "").replace(/\s+/g, " ").trim();
 
   const facts = [
     { label: "Colis", value: grab("Colis"), tone: "neutral" as const },
