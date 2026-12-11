@@ -1096,16 +1096,42 @@ export default function AiAssistant({
 
     const cityMap: Record<
       string,
-      { total: number; delivered: number; inTransit: number; rejected: number; revenue: number }
+      {
+        total: number;
+        delivered: number;
+        inTransit: number;
+        rejected: number;
+        revenue: number;
+        latSum: number;
+        lngSum: number;
+        coordCount: number;
+      }
     > = {};
     const rejectionMap: Record<string, number> = {};
 
     orders.forEach((o) => {
       const city = (o.city || "Ville non renseignée").trim();
       if (!cityMap[city]) {
-        cityMap[city] = { total: 0, delivered: 0, inTransit: 0, rejected: 0, revenue: 0 };
+        cityMap[city] = {
+          total: 0,
+          delivered: 0,
+          inTransit: 0,
+          rejected: 0,
+          revenue: 0,
+          latSum: 0,
+          lngSum: 0,
+          coordCount: 0,
+        };
       }
       cityMap[city].total += 1;
+      const raw = o as any;
+      const lat = Number(raw.latitude ?? raw.shopifyData?.latitude);
+      const lng = Number(raw.longitude ?? raw.shopifyData?.longitude);
+      if (Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0) {
+        cityMap[city].latSum += lat;
+        cityMap[city].lngSum += lng;
+        cityMap[city].coordCount += 1;
+      }
       if (o.statutLivreur === "livre" || o.statutCloseuse === "livre") {
         cityMap[city].delivered += 1;
         cityMap[city].revenue += o.amount || 0;
@@ -1140,6 +1166,38 @@ export default function AiAssistant({
       .map(([city, d]) => ({ city, ...d }))
       .sort((a, b) => b.total - a.total);
 
+    // Anomalies de terrain : seuils identiques au cockpit Zone Intelligence.
+    const zoneAnomalies = Object.entries(cityMap)
+      .filter(([, d]) => d.coordCount > 0 && d.total >= 3)
+      .map(([label, d]) => {
+        const failRate = Math.round((d.rejected / Math.max(1, d.total)) * 100);
+        const noDelivery = d.delivered === 0 && d.rejected >= 3;
+        let severity: "critical" | "watch" | null = null;
+        if (d.rejected >= 20 || failRate >= 40 || noDelivery) severity = "critical";
+        else if (failRate >= 25 && d.rejected >= 3) severity = "watch";
+        if (!severity) return null;
+        const reason = noDelivery
+          ? `Aucune livraison sur ${d.total} colis et ${d.rejected} rejet(s)`
+          : `${d.rejected} rejet(s) sur ${d.total} colis (${failRate} % d'échec)`;
+        return {
+          label,
+          lat: d.latSum / d.coordCount,
+          lng: d.lngSum / d.coordCount,
+          total: d.total,
+          delivered: d.delivered,
+          rejected: d.rejected,
+          failRate,
+          severity,
+          reason,
+        };
+      })
+      .filter((a): a is NonNullable<typeof a> => Boolean(a))
+      .sort((a, b) => {
+        if (a.severity !== b.severity) return a.severity === "critical" ? -1 : 1;
+        return b.rejected - a.rejected;
+      })
+      .slice(0, 10);
+
     const rejectionReasons = Object.entries(rejectionMap)
       .map(([reason, count]) => ({ reason, count }))
       .sort((a, b) => b.count - a.count);
@@ -1169,6 +1227,7 @@ export default function AiAssistant({
       stuckInDelivery,
       duplicateOrders,
       cityBreakdown,
+      zoneAnomalies,
       rejectionReasons,
       recentActiveOrders,
     };

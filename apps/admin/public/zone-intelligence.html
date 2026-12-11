@@ -145,6 +145,32 @@
     .overview-map { height: 210px; background: #050812; }
 
     .zones-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+    .zone-anomaly {
+      display: flex; align-items: flex-start; gap: 8px;
+      margin: 0 12px 10px; padding: 8px 10px; border-radius: 9px;
+      border: 1px solid rgba(251,113,133,.35); background: rgba(251,113,133,.08);
+      color: #fecdd3; font-size: 10px; line-height: 1.45;
+    }
+    .zone-anomaly.watch { border-color: rgba(251,191,36,.35); background: rgba(251,191,36,.08); color: #fde68a; }
+    .zone-anomaly .anomaly-dot {
+      width: 7px; height: 7px; margin-top: 3px; border-radius: 99px;
+      background: #fb7185; box-shadow: 0 0 9px rgba(251,113,133,.9); flex: 0 0 auto;
+    }
+    .zone-anomaly.watch .anomaly-dot { background: #fbbf24; box-shadow: 0 0 9px rgba(251,191,36,.9); }
+    .zone-anomaly b { display: block; color: #fff; font-size: 10.5px; }
+    .zone-anomaly span { display: block; opacity: .92; }
+    html[data-theme="light"] .zone-anomaly { background: #fff1f3; border-color: #f4c2cb; color: #9f1d35; }
+    html[data-theme="light"] .zone-anomaly.watch { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+    html[data-theme="light"] .zone-anomaly b { color: #68121f; }
+    .empty-zones {
+      grid-column: 1 / -1;
+      border: 1px solid var(--line); border-radius: 16px;
+      background: var(--ink-2); padding: 30px 18px; text-align: center; color: var(--muted);
+    }
+    .empty-zones b { display: block; color: #e9efff; font-size: 14px; margin-bottom: 6px; }
+    .empty-zones span { display: block; font-size: 11px; line-height: 1.6; }
+    html[data-theme="light"] .empty-zones { background: #ffffff; border-color: #dce3ee; color: #5b6b85; }
+    html[data-theme="light"] .empty-zones b { color: #0f172a; }
 
     .zone-card {
       border: 1px solid var(--border);
@@ -1062,12 +1088,11 @@
         const raw = localStorage.getItem("waritrack_live_zones");
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (
-            parsed &&
-            Array.isArray(parsed.zones) &&
-            parsed.zones.length &&
-            Date.now() - (parsed.ts || 0) < 15 * 60 * 1000
-          ) {
+          const fresh = parsed && Date.now() - (parsed.ts || 0) < 15 * 60 * 1000;
+          if (fresh && parsed.source === "live") {
+            zones = Array.isArray(parsed.zones) ? parsed.zones : [];
+            document.body.dataset.dataSource = "live";
+          } else if (fresh && Array.isArray(parsed.zones) && parsed.zones.length) {
             zones = parsed.zones;
             document.body.dataset.dataSource = "live";
           }
@@ -1477,6 +1502,8 @@
         const isCut = zone.status === "cut";
         const maxRate = rate(zone);
         const perCourier = Math.round(zone.flow / Math.max(1, zone.couriers));
+        const anomalies = Array.isArray(zone.anomalies) ? zone.anomalies : [];
+        const criticalAnomaly = anomalies.find((a) => a.severity === "critical") || anomalies[0];
         return `
           <article class="zone-card ${isCut ? "cut" : ""} ${zone.extended ? "extended" : ""}" data-zone="${zone.id}" data-status="${zone.status}">
             <div class="zone-head">
@@ -1491,6 +1518,14 @@
               </div>
               <span class="status ${isCut ? "cut" : "active"}"><span class="dot"></span>${isCut ? "FLUX COUPÉ" : "FLUX ACTIF"}</span>
             </div>
+
+            ${criticalAnomaly ? `<div class="zone-anomaly ${criticalAnomaly.severity === "critical" ? "critical" : "watch"}">
+              <span class="anomaly-dot"></span>
+              <div>
+                <b>${criticalAnomaly.severity === "critical" ? "Anomalie terrain" : "Zone à surveiller"} · ${criticalAnomaly.label}</b>
+                <span>${criticalAnomaly.reason}${criticalAnomaly.lat ? ` — GPS ${Number(criticalAnomaly.lat).toFixed(5)}, ${Number(criticalAnomaly.lng).toFixed(5)}` : ""}</span>
+              </div>
+            </div>` : ""}
 
             <div class="zone-body">
               <div class="zone-map" id="map-${zone.id}"></div>
@@ -1769,6 +1804,12 @@
           if (state.filter === "critical") return z.hotspots.some((h) => h.failures / Math.max(1, h.total) >= 0.4);
           return true;
         });
+        if (!visible.length) {
+          grid.innerHTML = `<div class="empty-zones"><b>Aucune zone géolocalisée sur cette période.</b><span>Vérifiez que les commandes Azify ont bien une position GPS, ou changez la période dans le cockpit. Le mode démo n'est pas utilisé dans le cockpit.</span></div>`;
+          updateKpis();
+          updateDiagnostics();
+          return;
+        }
         grid.innerHTML = visible.map(renderCard).join("");
         updateKpis();
         updateDiagnostics();
@@ -1916,12 +1957,22 @@
       function aiContextText(zone) {
         return `${zone.flow} colis · ${zone.failed} rejets (${Math.round((zone.failed / Math.max(1, zone.flow)) * 100)}%) · ${zone.cancelled} annulations`;
       }
+      function anomalyText(zone) {
+        const list = Array.isArray(zone.anomalies) ? zone.anomalies : [];
+        if (!list.length) return "Aucune anomalie au-dessus des seuils sur les quartiers connus.";
+        return list
+          .map(
+            (a) =>
+              `${a.severity === "critical" ? "CRITIQUE" : "À surveiller"} — ${a.label} : ${a.reason} (GPS ${Number(a.lat).toFixed(5)}, ${Number(a.lng).toFixed(5)})`
+          )
+          .join("\n");
+      }
       function aiSummary(zone) {
         const top =
           (Array.isArray(zone.hotspots) ? zone.hotspots.slice().sort((a, b) => b.failures - a.failures) : [])[0] ||
           { label: zone.name, failures: zone.failed, total: zone.flow };
         const perCourier = Math.round(zone.flow / Math.max(1, zone.couriers));
-        return `J'ai ouvert l'enquête sur ${zone.name} (${zone.country}).\n\n${aiContextText(zone)}. Charge moyenne : ${perCourier} colis par livreur.\n\nSignal fort : ${top.label} concentre ${top.failures} rejets sur ${top.total} colis. Cause probable : ${zone.cause}\n\nLecture logistique : les rejets se concentrent sur peu de cellules, ce qui pointe vers un problème local d'adresse ou de couverture, pas un problème général de la zone.\n\nPlan recommandé :\n1. ${zone.action}\n2. Contrôler les repères GPS et les notes des cellules rouges.\n3. Suivre le taux de rejet sur 7 jours et réaffecter un livreur si la densité reste supérieure à 20 %.`;
+        return `J'ai ouvert l'enquête terrain sur ${zone.name} (${zone.country}).\n\n${aiContextText(zone)}. Charge moyenne : ${perCourier} colis par livreur.\n\nAnomalies géolocalisées :\n${anomalyText(zone)}\n\nSignal fort : ${top.label} concentre ${top.failures} rejets sur ${top.total} colis. Cause probable : ${zone.cause}\n\nLecture terrain : on ne cherche pas seulement un chiffre, on cherche ce qui bloque physiquement dans la rue (adresse, accès, chantier, marché, inondation, insécurité). Les positions viennent des GPS envoyés par Azify.\n\nPlan recommandé :\n1. ${zone.action}\n2. Vérifier sur la carte les itinéraires et repères GPS des anomalies.\n3. Enquêter sur place tout quartier à 20 rejets ou plus et suivre le taux sur 7 jours.`;
       }
       function aiReply(zone, question) {
         const q = question.toLowerCase();
@@ -1929,8 +1980,11 @@
         const top =
           (Array.isArray(zone.hotspots) ? zone.hotspots.slice().sort((a, b) => b.failures - a.failures) : [])[0] ||
           { label: zone.name, failures: zone.failed, total: zone.flow };
+        if (q.includes("anomal") || q.includes("terrain") || q.includes("chantier") || q.includes("quartier")) {
+          return `Enquête terrain de ${zone.name} :\n${anomalyText(zone)}\n\nRègle d'alerte : un quartier qui cumule 20 rejets ou plus, plus de 40 % d'échec, ou zéro livraison sur un volume significatif est une anomalie à enquêter sur place. Exemple : si Adidogomé n'a aucune livraison et plus de 20 rejets, ce n'est pas du hasard : il faut vérifier l'accès, l'adresse, un chantier, le marché ou le livreur. Les points GPS affichés viennent des coordonnées Azify ; aucun point n'est inventé.`;
+        }
         if (q.includes("motif") || q.includes("rejet") || q.includes("pourquoi") || q.includes("cause")) {
-          return `Le motif dominant sur ${zone.name} est : ${zone.topReason || zone.cause}. Le point critique est ${top.label} (${top.failures}/${top.total}).\n\nJe te conseille de croiser ce motif avec les notes de livraison, les créneaux horaires et le livreur affecté. Si le motif est “client injoignable”, le problème est souvent un créneau ou un numéro mal saisi. Si c'est “adresse”, c'est un repère GPS ou une qualité d'adresse.`;
+          return `Le motif dominant sur ${zone.name} est : ${zone.topReason || zone.cause}. Le point critique est ${top.label} (${top.failures}/${top.total}).\n\nAnomalies géolocalisées :\n${anomalyText(zone)}\n\nJe te conseille de croiser ce motif avec les notes de livraison, les créneaux horaires et le livreur affecté. Si le motif est “client injoignable”, le problème est souvent un créneau ou un numéro mal saisi. Si c'est “adresse”, c'est un repère GPS ou une qualité d'adresse.`;
         }
         if (q.includes("rapid") || q.includes("délai") || q.includes("delai") || q.includes("temps") || q.includes("vitesse")) {
           return `Le taux de livraison de ${zone.name} est de ${rate(zone)} %. La rapidité ne se lit pas seulement au taux : il faut comparer le délai entre l'assignation et la livraison, puis entre la commande et le premier appel. Si les rejets montent sur les colis traités rapidement, le problème est probablement un manque de confirmation ou une adresse non vérifiée. Si les rejets montent sur les colis lents, c'est plutôt la couverture livreur ou le créneau.`;
@@ -1995,8 +2049,13 @@
           cancelled: zone.cancelled,
           failed: zone.failed,
           cash: zone.cash,
+          lat: zone.lat,
+          lng: zone.lng,
+          gpsOrders: zone.gpsOrders,
+          gpsCoverage: zone.gpsCoverage,
           hotspots: zone.hotspots,
           neighborhoods: zone.neighborhoods,
+          anomalies: zone.anomalies,
           cause: zone.cause,
           action: zone.action,
           topReason: zone.topReason,

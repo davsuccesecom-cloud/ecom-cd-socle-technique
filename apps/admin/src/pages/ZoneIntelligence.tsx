@@ -37,15 +37,30 @@ interface ZoneCluster {
   failed: number;
 }
 
+export interface ZoneAnomaly {
+  label: string;
+  lat: number;
+  lng: number;
+  orders: number;
+  delivered: number;
+  failed: number;
+  failRate: number;
+  severity: "critical" | "watch";
+  reason: string;
+}
+
 export interface ZoneData {
   id: string;
   name: string;
   country: string;
   team: string;
+  teamId?: string;
   couriers: number;
   status: "active" | "cut";
   lat: number;
   lng: number;
+  gpsOrders?: number;
+  gpsCoverage?: number;
   query: string;
   bounds: [[number, number], [number, number]];
   seed: number;
@@ -62,6 +77,7 @@ export interface ZoneData {
   neighborhoods?: Array<{ name: string; lat: number; lng: number }>;
   treatment?: TreatmentPoint[];
   clusters?: ZoneCluster[];
+  anomalies?: ZoneAnomaly[];
 }
 
 const functions = getFunctions(getApp());
@@ -115,6 +131,13 @@ function orderCoords(order: Order): [number, number] | null {
   const lat = Number(o.latitude ?? o.shopifyData?.latitude);
   const lng = Number(o.longitude ?? o.shopifyData?.longitude);
   if (Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0) return [lat, lng];
+  const rawGps = o.gpsCoordinates ?? o.shopifyData?.gpsCoordinates;
+  if (typeof rawGps === "string") {
+    const [gpsLat, gpsLng] = rawGps.split(",").map((part: string) => Number(part.trim()));
+    if (Number.isFinite(gpsLat) && Number.isFinite(gpsLng) && gpsLat !== 0 && gpsLng !== 0) {
+      return [gpsLat, gpsLng];
+    }
+  }
   return null;
 }
 
@@ -144,10 +167,19 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
     const city = String(o.city || "").trim();
     if (city) {
       if (!g.cities.has(city)) {
-        g.cities.set(city, { city, count: 0, failed: 0, latSum: 0, lngSum: 0, coordCount: 0 });
+        g.cities.set(city, {
+          city,
+          count: 0,
+          delivered: 0,
+          failed: 0,
+          latSum: 0,
+          lngSum: 0,
+          coordCount: 0,
+        });
       }
       const c = g.cities.get(city);
       c.count += 1;
+      if (isDelivered(order)) c.delivered += 1;
       if (isFailed(order)) c.failed += 1;
       const coords = orderCoords(order);
       if (coords) {
@@ -214,15 +246,15 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
       lat: c.coordCount ? c.latSum / c.coordCount : lat + (i === 0 ? 0.02 : -0.015),
       lng: c.coordCount ? c.lngSum / c.coordCount : lng + (i === 0 ? 0.02 : -0.015),
       label: c.city,
-      failures: Math.max(1, c.failed || Math.round(Math.max(1, failed) / (i + 1))),
-      total: Math.max(1, c.count),
+      failures: c.failed,
+      total: c.count,
     }));
     if (hotspots.length === 0) {
       hotspots.push({
         lat,
         lng,
         label: cityName,
-        failures: Math.max(1, failed),
+        failures: failed,
         total: flow,
       });
     }
@@ -245,19 +277,57 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
       action = "Vérifier les motifs de rejet et renforcer le suivi terrain.";
     }
 
+    // Anomalies de terrain : un quartier qui cumule 20 rejets, plus de 40 % d'échec
+    // ou zéro livraison sur un volume significatif doit être enquêté physiquement.
+    const anomalies: ZoneAnomaly[] = cities
+      .filter((c: any) => c.count >= 3)
+      .map((c: any) => {
+        const failRate = Math.round((c.failed / Math.max(1, c.count)) * 100);
+        const noDelivery = c.delivered === 0 && c.failed >= 3;
+        let severity: "critical" | "watch" | null = null;
+        if (c.failed >= 20 || failRate >= 40 || noDelivery) severity = "critical";
+        else if (failRate >= 25 && c.failed >= 3) severity = "watch";
+        if (!severity) return null;
+        const reason = noDelivery
+          ? `Aucune livraison sur ${c.count} colis et ${c.failed} rejet(s)`
+          : `${c.failed} rejet(s) sur ${c.count} colis (${failRate} % d'échec)`;
+        return {
+          label: c.city,
+          lat: c.coordCount ? c.latSum / c.coordCount : lat,
+          lng: c.coordCount ? c.lngSum / c.coordCount : lng,
+          orders: c.count,
+          delivered: c.delivered,
+          failed: c.failed,
+          failRate,
+          severity,
+          reason,
+        } as ZoneAnomaly;
+      })
+      .filter((a: ZoneAnomaly | null): a is ZoneAnomaly => Boolean(a))
+      .sort((a: ZoneAnomaly, b: ZoneAnomaly) => {
+        if (a.severity !== b.severity) return a.severity === "critical" ? -1 : 1;
+        return b.failed - a.failed;
+      })
+      .slice(0, 6);
+
     const couriers = livreurs.filter(
       (u) => u.teamId === team?.id || (u.allocatedTeamIds || []).includes(team?.id || "")
     ).length;
+    const gpsOrdersCount = g.orders.filter((o: Order) => Boolean(orderCoords(o))).length;
+    const gpsCoverage = flow > 0 ? Math.round((gpsOrdersCount / flow) * 100) : 0;
 
     result.push({
       id: `zone_${hashString(zoneName).toString(36)}`,
       name: zoneName,
       country,
       team: team?.name || zoneName,
+      teamId: team?.id || g.teamId || "",
       couriers: Math.max(1, couriers),
       status: "active",
       lat,
       lng,
+      gpsOrders: gpsOrdersCount,
+      gpsCoverage,
       query: `${cityName}, ${COUNTRY_NAMES[country] || country}`,
       bounds: [
         [lat - 0.12, lng - 0.12],
@@ -275,6 +345,7 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
       action,
       topReason: topReason || undefined,
       neighborhoods: hotspots.map((h) => ({ name: h.label, lat: h.lat, lng: h.lng })),
+      anomalies,
       treatment: g.treatment,
       clusters: cities
         .filter((c: any) => c.coordCount > 0)
@@ -361,14 +432,10 @@ export default function ZoneIntelligence({
 
   useEffect(() => {
     try {
-      if (zones.length >= 2) {
-        localStorage.setItem(
-          "waritrack_live_zones",
-          JSON.stringify({ ts: Date.now(), workspaceId, zones })
-        );
-      } else {
-        localStorage.removeItem("waritrack_live_zones");
-      }
+      localStorage.setItem(
+        "waritrack_live_zones",
+        JSON.stringify({ ts: Date.now(), workspaceId, source: "live", zones })
+      );
       localStorage.setItem("waritrack_zones_theme", theme === "light" ? "light" : "dark");
     } catch {}
     setReady(true);

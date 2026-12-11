@@ -71,6 +71,17 @@ export interface LogisticsAlertsContext {
     rejected: number;
     revenue: number;
   }[];
+  zoneAnomalies?: {
+    label: string;
+    lat: number;
+    lng: number;
+    total: number;
+    delivered: number;
+    rejected: number;
+    failRate: number;
+    severity: "critical" | "watch";
+    reason: string;
+  }[];
   rejectionReasons: { reason: string; count: number }[];
   recentActiveOrders: {
     orderNumber: string;
@@ -603,6 +614,7 @@ STYLE D'ÉCRITURE :
       tendance_7j: (context.dailyTrends || []).slice(-7),
       top_produits: (context.topProducts || []).slice(0, 5),
       top_villes: (context.logisticsAlerts?.cityBreakdown || []).slice(0, 5),
+      anomalies_zones: (context.logisticsAlerts?.zoneAnomalies || []).slice(0, 10),
       motifs_rejet: (context.logisticsAlerts?.rejectionReasons || []).slice(0, 5),
       boutiques_azify: context.azifyContext ?? {
         connectedStoresCount: 0,
@@ -628,6 +640,7 @@ REGLES ABSOLUES DE VERACITE :
 4. Ne fournis jamais de code, commande shell, nom de fichier, schéma technique, JSON brut, HTML ou XML.
 5. Si la question sort du périmètre business, réponds exactement : "Hors périmètre. Je réponds uniquement aux questions business et comptables de WariTrack."
 6. Aucun emoji. Aucune flatterie. Aucun bavardage.
+7. Enquête terrain : pour toute question sur les rejets, les zones ou la carte, raisonne comme une enquête physique. Regroupe les échecs par quartier à partir des coordonnées GPS réelles (envoyées automatiquement par Azify), repère les anomalies (20 rejets ou plus, 40 % d'échec ou plus, ou zéro livraison sur un volume significatif) et estime la probabilité des causes terrain : adresse, accès, chantier, marché, inondation, insécurité, créneau ou livreur. Une anomalie de zone se traite sur place, pas seulement dans un tableau. Aucune position GPS inventée.
 
 STRUCTURE OBLIGATOIRE DE CHAQUE REPONSE :
 1. Constat : 2 à 3 phrases factuelles.

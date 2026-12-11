@@ -508,14 +508,37 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
           )}, ${h.lng.toFixed(5)}`
       )
       .join("\n");
+    const anomalies = (zone.anomalies || [])
+      .map(
+        (a) =>
+          `- [${a.severity === "critical" ? "CRITIQUE" : "À SURVEILLER"}] ${a.label} : ${a.reason} — GPS ${a.lat.toFixed(
+            5
+          )}, ${a.lng.toFixed(5)}`
+      )
+      .join("\n");
+    const gpsLine =
+      zone.gpsOrders !== undefined
+        ? `${zone.gpsOrders.toLocaleString("fr-FR")} colis géolocalisés sur ${zone.flow.toLocaleString(
+            "fr-FR"
+          )} (${zone.gpsCoverage ?? 0} % de couverture GPS)`
+        : "couverture GPS non disponible";
     const prompt = `Analyse les refus et trouvons une solution.
 Fais-moi l'enquête des rejets dans les zones à forte densité.
 Enquête sur les causes techniques et propose des approches de solution.
+
+OBJECTIF DE L'ENQUÊTE
+Ce n'est pas une analyse de tableau : c'est une enquête de terrain physique.
+On veut comprendre ce qui se passe réellement dans les rues en croisant les rejets
+avec la carte, les coordonnées GPS et les itinéraires de navigation des livreurs.
+But : estimer la probabilité qu'un problème de terrain explique les échecs
+(adresse introuvable, accès coupé, repère absent, marché, chantier, inondation,
+insécurité, créneau ou couverture livreur), puis réduire ou surveiller l'anomalie.
 
 CONTEXTE DE L'ENQUÊTE
 - Zone : ${zone.name} (${zone.country})
 - Équipe : ${zone.team}
 - Période analysée : ${periodLabel(period)}
+- Couverture carte : ${gpsLine}
 
 DONNÉES DE LA ZONE
 - Colis : ${zone.flow.toLocaleString("fr-FR")}
@@ -528,18 +551,34 @@ DONNÉES DE LA ZONE
 - Cause probable : ${zone.cause}
 - Action recommandée : ${zone.action}
 
+ANOMALIES DE TERRAIN DÉTECTÉES
+${anomalies || "- Aucune anomalie au-dessus des seuils sur les quartiers connus."}
+
 ZONES À FORTE DENSITÉ ET LOCALISATIONS
 ${hotspots || "- non disponibles"}
 
+RÈGLE D'ALERTE TERRAIN
+- Un quartier qui cumule 20 rejets ou plus, plus de 40 % d'échec, ou zéro livraison
+  sur un volume significatif est une anomalie de zone à enquêter immédiatement.
+- Exemple : si Adidogomé n'a aucune livraison et plus de 20 rejets, ce n'est pas
+  du hasard : il faut enquêter sur place (accès, adresse, chantier, marché, livreur).
+- Pour chaque anomalie : nom du quartier, coordonnées GPS, volume, rejets, taux,
+  cause terrain la plus probable et niveau de confiance.
+- Ne remplace jamais un GPS manquant par une position inventée : dis "GPS absent".
+
 SOURCES À CROISER
-Utilise tout le contexte disponible : commandes et statuts, motifs de rejet, notes terrain des employés, produits, closeuses, livreurs, réactivité (délais de traitement et de livraison), créneaux horaires, adresses et localisations GPS.
+Utilise tout le contexte disponible : commandes et statuts, motifs de rejet, notes
+terrain des employés, produits, closeuses, livreurs, réactivité (délais de traitement
+et de livraison), créneaux horaires, adresses et localisations GPS envoyées par Azify.
 
 MÉTHODE ATTENDUE
-1. Cartographie les rejets par zone et par motif.
-2. Sépare les causes : produit, closing suspecté, réactivité, adresse, couverture livreur, créneau ou client.
-3. Cherche les corrélations avec les notes terrain et les motifs saisis par les employés.
-4. Donne un diagnostic racine clair et un plan d'action priorisé.
-5. Si une donnée manque, dis-le clairement. Ne fabrique aucun chiffre.`;
+1. Cartographie les rejets par quartier et par motif, avec les coordonnées GPS réelles.
+2. Classe les anomalies par probabilité de cause terrain, pas par simple volume.
+3. Sépare les causes : produit, closing suspecté, réactivité, adresse, accès/chantier,
+   couverture livreur, créneau ou client.
+4. Cherche les corrélations avec les notes terrain et les motifs saisis par les employés.
+5. Donne un diagnostic racine clair et un plan d'action priorisé.
+6. Si une donnée manque, dis-le clairement. Ne fabrique aucun chiffre.`;
     setAiInitialPrompt(prompt);
     setPage("ai_assistant");
   };
