@@ -193,8 +193,8 @@ function formatCodInsightsSection(insights?: CodCountryInsight[], activeCountry?
   }
 
   const sorted = [...list].sort((a, b) => {
-    const ac = a.countryCode.toUpperCase() === target ? -1 : 0;
-    const bc = b.countryCode.toUpperCase() === target ? -1 : 0;
+    const ac = (a.countryCode || "").toUpperCase() === target ? -1 : 0;
+    const bc = (b.countryCode || "").toUpperCase() === target ? -1 : 0;
     if (ac !== bc) return ac - bc;
     return (b.totalProcessed || 0) - (a.totalProcessed || 0);
   });
@@ -224,12 +224,12 @@ function formatCodInsightsSection(insights?: CodCountryInsight[], activeCountry?
         .reverse()
         .map(
           (n) =>
-            `    • [${n.role.toUpperCase()}] ${n.city || "Ville?"} · ${n.product || "Produit?"}${n.trafficSource ? ` [${n.trafficSource}]` : ""} · Motif: ${n.reason} — « ${n.note} »`
+            `    • [${(n.role || "terrain").toUpperCase()}] ${n.city || "Ville?"} · ${n.product || "Produit?"}${n.trafficSource ? ` [${n.trafficSource}]` : ""} · Motif: ${n.reason} — « ${n.note} »`
         )
         .join("\n");
 
       return [
-        `- PAYS ${ci.countryCode}${ci.countryCode.toUpperCase() === target ? " (MARCHÉ ACTIF)" : ""} : ${ci.totalProcessed} traitées | ${ci.deliveredCount} livrées (${pctOf(ci.deliveredCount, ci.totalProcessed)}) | ${ci.rejectedCount} rejets | ${ci.unreachableCount} injoignables`,
+        `- PAYS ${ci.countryCode || "??"}${(ci.countryCode || "").toUpperCase() === target ? " (MARCHÉ ACTIF)" : ""} : ${ci.totalProcessed} traitées | ${ci.deliveredCount} livrées (${pctOf(ci.deliveredCount, ci.totalProcessed)}) | ${ci.rejectedCount} rejets | ${ci.unreachableCount} injoignables`,
         `  • Courbe de refroidissement COD (<6h -> >48h) : <6h=${cb.under6h.delivered}/${cb.under6h.total} (${pctOf(cb.under6h.delivered, cb.under6h.total)}) | 6-24h=${cb.h6to24.delivered}/${cb.h6to24.total} (${pctOf(cb.h6to24.delivered, cb.h6to24.total)}) | 24-48h=${cb.h24to48.delivered}/${cb.h24to48.total} (${pctOf(cb.h24to48.delivered, cb.h24to48.total)}) | >48h=${cb.over48h.delivered}/${cb.over48h.total} (${pctOf(cb.over48h.delivered, cb.over48h.total)})`,
         `  • Taux horaires de remise clés : ${topHours || "10h: 95% | 14h-16h: 90%"}`,
         `  • Top motifs rejet closeuse : ${topEntries(ci.rejectionReasons)}`,

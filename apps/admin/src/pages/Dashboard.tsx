@@ -630,7 +630,7 @@ Croise le produit, la réactivité, le closing, les motifs de rejet, les notes t
 
               {/* Période d'analyse : visible sur Zone Intelligence et Analyse Direction */}
               {(page === "zone_intelligence" || page === "ai_assistant") && (
-                <div className="hidden md:flex items-center">
+                <div className="flex items-center">
                   <PeriodSelector period={period} onChange={setPeriod} />
                 </div>
               )}

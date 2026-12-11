@@ -869,7 +869,7 @@ export default function AiAssistant({
         });
       }
 
-      const ex = existingInsights.find((e) => e.countryCode.toUpperCase() === code);
+      const ex = existingInsights.find((e) => (e.countryCode || "").toUpperCase() === code);
       if (ex) {
         list.push({
           ...ex,
