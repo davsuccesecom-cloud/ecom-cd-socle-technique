@@ -1092,12 +1092,18 @@
           if (fresh && parsed.source === "live") {
             zones = Array.isArray(parsed.zones) ? parsed.zones : [];
             document.body.dataset.dataSource = "live";
-          } else if (fresh && Array.isArray(parsed.zones) && parsed.zones.length) {
+          } else if (!EMBEDDED && fresh && Array.isArray(parsed.zones) && parsed.zones.length) {
             zones = parsed.zones;
             document.body.dataset.dataSource = "live";
           }
         }
       } catch {}
+
+      // Dans le cockpit, on n'affiche jamais les zones de démonstration :
+      // une enquête doit partir uniquement de données réelles.
+      if (EMBEDDED && document.body.dataset.dataSource !== "live") {
+        zones = [];
+      }
 
       const zoneOrder = { lome: 0, cotonou: 1, abidjan: 2, ouaga: 3 };
       zones.sort((a, b) => (zoneOrder[a.id] ?? 99) - (zoneOrder[b.id] ?? 99) || b.flow - a.flow);
