@@ -200,9 +200,13 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
       }
       const c = g.cities.get(city);
       c.count += 1;
-      if (isDelivered(order)) c.delivered += 1;
-      if (isCancelled(order)) c.cancelled += 1;
-      if (!isCancelled(order) && isDeliveryFailed(order)) c.failed += 1;
+      if (isDelivered(order)) {
+        c.delivered += 1;
+      } else if (isCancelled(order)) {
+        c.cancelled += 1;
+      } else if (isDeliveryFailed(order)) {
+        c.failed += 1;
+      }
       const coords = orderCoords(order);
       if (coords) {
         c.latSum += coords[0];
@@ -252,9 +256,12 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
     const flow = g.orders.length;
     if (flow === 0) return;
     const delivered = g.orders.filter(isDelivered).length;
-    // Catégories disjointes : annulation closing vs échec terrain.
-    const cancelled = g.orders.filter(isCancelled).length;
-    const failed = g.orders.filter((o: Order) => !isCancelled(o) && isDeliveryFailed(o)).length;
+    // Catégories disjointes et exclusives : une commande livrée n'est jamais
+    // comptée en annulation ni en échec, même si un ancien statut traîne.
+    const cancelled = g.orders.filter((o: Order) => !isDelivered(o) && isCancelled(o)).length;
+    const failed = g.orders.filter(
+      (o: Order) => !isDelivered(o) && !isCancelled(o) && isDeliveryFailed(o)
+    ).length;
     const totalFailed = cancelled + failed;
     const cash = g.orders
       .filter(isDelivered)
@@ -337,7 +344,8 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
       .map((c: any) => {
         const cityFailed = c.cancelled + c.failed;
         const failRate = Math.round((cityFailed / Math.max(1, c.count)) * 100);
-        const noDelivery = c.delivered === 0 && cityFailed >= 3;
+        // « Volume significatif » : pas d'alarme zéro-livraison sur 3 colis.
+        const noDelivery = c.delivered === 0 && c.count >= 5;
         let severity: "critical" | "watch" | null = null;
         if (cityFailed >= 20 || failRate >= 40 || noDelivery) severity = "critical";
         else if (failRate >= 25 && cityFailed >= 3) severity = "watch";

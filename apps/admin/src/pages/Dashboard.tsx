@@ -390,8 +390,9 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
         order.statutCloseuse === "en_cours" ||
         order.statutCloseuse === "programme" ||
         isDelivered;
-      const isInjoignable = order.statutLivreur === "injoignable" || order.statutCloseuse === "injoignable";
-      const isRejected = order.statutCloseuse === "rejete";
+      const isInjoignable =
+        !isDelivered && (order.statutLivreur === "injoignable" || order.statutCloseuse === "injoignable");
+      const isRejected = !isDelivered && order.statutCloseuse === "rejete";
 
       if (isDelivered) {
         livraisonsReussies += 1;

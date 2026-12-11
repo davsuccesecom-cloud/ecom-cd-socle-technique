@@ -1415,13 +1415,19 @@ export default function ComptabiliteStock({
     const effectiveRec = summaryTotals.totalOrdersRec > 0 ? summaryTotals.totalOrdersRec : filteredOrders.length;
     const effectiveDeliv = summaryTotals.totalOrdersDeliv > 0 ? summaryTotals.totalOrdersDeliv : liveOrdersDelivered.length;
 
+    // Commandes réelles chargées = source de vérité pour les statuts.
+    // Le repli sur les clôtures ne doit jamais transformer « en cours » ou
+    // « injoignable » en « rejetées » par simple soustraction.
+    const hasLiveOrders = filteredOrders.length > 0;
     const kpis = makeKpis({
       ca: effectiveRev,
       recues: effectiveRec,
-      confirmees: summaryTotals.totalOrdersRec > 0 ? effectiveRec : liveConf,
+      confirmees: hasLiveOrders ? liveConf : effectiveRec,
       livrees: effectiveDeliv,
       injoignables: liveInj,
-      rejetees: summaryTotals.totalOrdersRec > 0 ? Math.max(0, effectiveRec - effectiveDeliv) : liveRej,
+      rejetees: hasLiveOrders
+        ? liveRej
+        : Math.max(0, effectiveRec - effectiveDeliv - liveInj),
       currency,
     });
 
