@@ -508,9 +508,14 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
           )}, ${h.lng.toFixed(5)}`
       )
       .join("\n");
-    const prompt = `ENQUÊTE LOGISTIQUE TERRAIN — ${zone.name} (${zone.country})
-Équipe : ${zone.team}
-Période analysée : ${periodLabel(period)}
+    const prompt = `Analyse les refus et trouvons une solution.
+Fais-moi l'enquête des rejets dans les zones à forte densité.
+Enquête sur les causes techniques et propose des approches de solution.
+
+CONTEXTE DE L'ENQUÊTE
+- Zone : ${zone.name} (${zone.country})
+- Équipe : ${zone.team}
+- Période analysée : ${periodLabel(period)}
 
 DONNÉES DE LA ZONE
 - Colis : ${zone.flow.toLocaleString("fr-FR")}
@@ -522,11 +527,19 @@ DONNÉES DE LA ZONE
 - Motif dominant : ${zone.topReason || "non renseigné"}
 - Cause probable : ${zone.cause}
 - Action recommandée : ${zone.action}
-- Points chauds et localisations :
+
+ZONES À FORTE DENSITÉ ET LOCALISATIONS
 ${hotspots || "- non disponibles"}
 
-MISSION
-Croise le produit, la réactivité, le closing, les motifs de rejet, les notes terrain, les créneaux, les livreurs et les adresses. Identifie les causes racines : est-ce le produit, un closing suspecté, la réactivité, l'adresse ou la couverture livreur ? Distingue clairement les causes et propose un plan d'action priorisé avec les preuves trouvées dans les données. Utilise les données réelles et ne fabrique aucun chiffre.`;
+SOURCES À CROISER
+Utilise tout le contexte disponible : commandes et statuts, motifs de rejet, notes terrain des employés, produits, closeuses, livreurs, réactivité (délais de traitement et de livraison), créneaux horaires, adresses et localisations GPS.
+
+MÉTHODE ATTENDUE
+1. Cartographie les rejets par zone et par motif.
+2. Sépare les causes : produit, closing suspecté, réactivité, adresse, couverture livreur, créneau ou client.
+3. Cherche les corrélations avec les notes terrain et les motifs saisis par les employés.
+4. Donne un diagnostic racine clair et un plan d'action priorisé.
+5. Si une donnée manque, dis-le clairement. Ne fabrique aucun chiffre.`;
     setAiInitialPrompt(prompt);
     setPage("ai_assistant");
   };
