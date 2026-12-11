@@ -1876,12 +1876,16 @@ export default function AiAssistant({
       if (!options.skipSavingUserMsg) {
         const userMsgId = `msg_${Date.now()}`;
         const displayContent = (options.displayContent || prompt).trim() || prompt;
+        // Firestore refuse les champs "undefined" : on nettoie la carte avant stockage.
+        const safeContextCard = options.contextCard
+          ? (JSON.parse(JSON.stringify(options.contextCard)) as AiInvestigationCard)
+          : undefined;
         const userMsg: AiChatMessage = {
           id: userMsgId,
           sender: "user",
           content: displayContent,
           timestamp: Date.now(),
-          ...(options.contextCard ? { contextCard: options.contextCard } : {}),
+          ...(safeContextCard ? { contextCard: safeContextCard } : {}),
           ...(displayContent !== prompt ? { hiddenContent: prompt } : {}),
         };
         await setDoc(doc(db, "workspaces", workspaceId, "aiAssistantChats", userMsgId), userMsg);
