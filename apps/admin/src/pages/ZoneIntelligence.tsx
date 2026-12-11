@@ -47,6 +47,7 @@ export interface ZoneAnomaly {
   failRate: number;
   severity: "critical" | "watch";
   reason: string;
+  hasGps?: boolean;
 }
 
 export interface ZoneData {
@@ -301,6 +302,7 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
           failRate,
           severity,
           reason,
+          hasGps: c.coordCount > 0,
         } as ZoneAnomaly;
       })
       .filter((a: ZoneAnomaly | null): a is ZoneAnomaly => Boolean(a))

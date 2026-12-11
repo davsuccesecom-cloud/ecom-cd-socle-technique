@@ -511,9 +511,9 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
     const anomalies = (zone.anomalies || [])
       .map(
         (a) =>
-          `- [${a.severity === "critical" ? "CRITIQUE" : "À SURVEILLER"}] ${a.label} : ${a.reason} — GPS ${a.lat.toFixed(
-            5
-          )}, ${a.lng.toFixed(5)}`
+          `- [${a.severity === "critical" ? "CRITIQUE" : "À SURVEILLER"}] ${a.label} : ${a.reason} — GPS ${
+            a.hasGps === false ? "absent" : `${a.lat.toFixed(5)}, ${a.lng.toFixed(5)}`
+          }`
       )
       .join("\n");
     const gpsLine =

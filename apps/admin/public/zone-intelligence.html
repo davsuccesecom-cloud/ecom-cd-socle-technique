@@ -1523,7 +1523,7 @@
               <span class="anomaly-dot"></span>
               <div>
                 <b>${criticalAnomaly.severity === "critical" ? "Anomalie terrain" : "Zone à surveiller"} · ${criticalAnomaly.label}</b>
-                <span>${criticalAnomaly.reason}${criticalAnomaly.lat ? ` — GPS ${Number(criticalAnomaly.lat).toFixed(5)}, ${Number(criticalAnomaly.lng).toFixed(5)}` : ""}</span>
+                <span>${criticalAnomaly.reason}${criticalAnomaly.hasGps === false ? " — GPS absent" : ` — GPS ${Number(criticalAnomaly.lat).toFixed(5)}, ${Number(criticalAnomaly.lng).toFixed(5)}`}</span>
               </div>
             </div>` : ""}
 
@@ -1963,7 +1963,7 @@
         return list
           .map(
             (a) =>
-              `${a.severity === "critical" ? "CRITIQUE" : "À surveiller"} — ${a.label} : ${a.reason} (GPS ${Number(a.lat).toFixed(5)}, ${Number(a.lng).toFixed(5)})`
+              `${a.severity === "critical" ? "CRITIQUE" : "À surveiller"} — ${a.label} : ${a.reason} (${a.hasGps === false ? "GPS absent" : `GPS ${Number(a.lat).toFixed(5)}, ${Number(a.lng).toFixed(5)}`})`
           )
           .join("\n");
       }
