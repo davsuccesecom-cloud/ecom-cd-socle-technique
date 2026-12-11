@@ -2013,12 +2013,16 @@
         const top =
           (Array.isArray(zone.hotspots) ? zone.hotspots.slice().sort((a, b) => b.failures - a.failures) : [])[0] ||
           { label: zone.name, failures: totalFailedOf(zone), total: zone.flow };
-        const perCourier = Math.round(zone.flow / Math.max(1, zone.couriers));
-        return `J'ai ouvert l'enquête terrain sur ${zone.name} (${zone.country}).\n\n${aiContextText(zone)}. Charge moyenne : ${perCourier} colis par livreur.\n\nAnomalies géolocalisées :\n${anomalyText(zone)}\n\nSignal fort : ${top.label} concentre ${top.failures} rejets sur ${top.total} colis. Cause probable : ${zone.cause}\n\nLecture terrain : on ne cherche pas seulement un chiffre, on cherche ce qui bloque physiquement dans la rue (adresse, accès, chantier, marché, inondation, insécurité). Les positions viennent des GPS envoyés par Azify.\n\nPlan recommandé :\n1. ${zone.action}\n2. Vérifier sur la carte les itinéraires et repères GPS des anomalies.\n3. Enquêter sur place tout quartier à 20 rejets ou plus et suivre le taux sur 7 jours.`;
+        const hasCouriers = Number(zone.couriers) > 0;
+        const chargeLine = hasCouriers
+          ? `Charge moyenne : ${Math.round(zone.flow / Number(zone.couriers))} colis par livreur.`
+          : "Aucun livreur affecté : la charge ne peut pas être répartie.";
+        return `J'ai ouvert l'enquête terrain sur ${zone.name} (${zone.country}).\n\n${aiContextText(zone)}. ${chargeLine}\n\nAnomalies géolocalisées :\n${anomalyText(zone)}\n\nSignal fort : ${top.label} concentre ${top.failures} échecs sur ${top.total} colis. Cause probable : ${zone.cause}\n\nLecture terrain : on ne cherche pas seulement un chiffre, on cherche ce qui bloque physiquement dans la rue (adresse, accès, chantier, marché, inondation, insécurité). Les positions viennent des GPS envoyés par Azify.\n\nPlan recommandé :\n1. ${zone.action}\n2. Vérifier sur la carte les itinéraires et repères GPS des anomalies.\n3. Enquêter sur place tout quartier à 20 échecs ou plus et suivre le taux sur 7 jours.`;
       }
       function aiReply(zone, question) {
         const q = question.toLowerCase();
-        const perCourier = Math.round(zone.flow / Math.max(1, zone.couriers));
+        const hasCouriers = Number(zone.couriers) > 0;
+        const perCourier = hasCouriers ? Math.round(zone.flow / Number(zone.couriers)) : null;
         const top =
           (Array.isArray(zone.hotspots) ? zone.hotspots.slice().sort((a, b) => b.failures - a.failures) : [])[0] ||
           { label: zone.name, failures: totalFailedOf(zone), total: zone.flow };
@@ -2041,6 +2045,9 @@
           return `Les rejets de ${zone.name} sont concentrés sur ${top.label} (${top.failures}/${top.total}). La cause la plus probable est l'adresse : repère incomplet, quartier mal orthographié ou point GPS absent.\n\nJe recommande :\n1. Appel de confirmation systématique avant expédition sur les cellules rouges.\n2. Repère GPS ou point de référence obligatoire.\n3. Vérifier les notes de livraison des 10 derniers rejets pour confirmer le motif dominant.`;
         }
         if (q.includes("livreur") || q.includes("couverture") || q.includes("charge")) {
+          if (!hasCouriers) {
+            return `Aucun livreur n'est affecté à ${zone.name} dans le cockpit. C'est une incohérence opérationnelle : ${zone.flow} colis ne peuvent pas être répartis sans affectation. Il faut d'abord assigner un livreur à l'équipe, puis analyser la charge réelle par créneau.`;
+          }
           return `La zone ${zone.name} traite ${zone.flow} colis pour ${zone.couriers} livreurs, soit ${perCourier} colis par livreur. ${perCourier > 20 ? "La charge est élevée : un renfort sur le créneau de pointe est justifié." : "La charge moyenne reste contenue, mais elle est probablement inégale selon les cellules."}\n\nJe vérifierais la charge par livreur, les zones où le même livreur enchaîne les échecs, et les créneaux où les rejets augmentent.`;
         }
         if (q.includes("créneau") || q.includes("creneau") || q.includes("heure") || q.includes("moment")) {
