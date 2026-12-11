@@ -1206,7 +1206,17 @@
           "https://nominatim.openstreetmap.org/search?q=" +
           encodeURIComponent(query) +
           "&format=geojson&polygon_geojson=1&limit=5";
-        const res = await fetch(url, { headers: { Accept: "application/json" } });
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 7000);
+        let res;
+        try {
+          res = await fetch(url, {
+            headers: { Accept: "application/json" },
+            signal: controller.signal,
+          });
+        } finally {
+          clearTimeout(timer);
+        }
         if (!res.ok) throw new Error("Nominatim HTTP " + res.status);
         const json = await res.json();
         const feature = (json.features || []).find(
@@ -1245,6 +1255,21 @@
         ];
       }
 
+      function ringForZone(zone) {
+        if (Array.isArray(zone.bounds) && zone.bounds.length === 2) {
+          return fallbackRing(zone.bounds);
+        }
+        const lat = Number(zone.lat);
+        const lng = Number(zone.lng);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          return fallbackRing([
+            [lat - 0.01, lng - 0.01],
+            [lat + 0.01, lng + 0.01],
+          ]);
+        }
+        return null;
+      }
+
       async function loadBoundaries() {
         let cache = {};
         try {
@@ -1257,9 +1282,24 @@
             continue;
           }
           const cached = cache[zone.id];
-          if (cached && Date.now() - cached.ts < 7 * 86400000 && cached.ring && cached.ring.length > 5) {
+          if (
+            cached &&
+            Date.now() - cached.ts < 7 * 86400000 &&
+            cached.ring &&
+            cached.ring.length > 5 &&
+            ringCoversTreatment(cached.ring, zone.treatment)
+          ) {
             zone.ring = cached.ring;
             continue;
+          }
+          // Cockpit : l'emprise GPS réelle suffit et doit s'afficher tout de
+          // suite. On ne bloque jamais la carte sur un service externe.
+          if (EMBEDDED && document.body.dataset.dataSource === "live") {
+            const ring = ringForZone(zone);
+            if (ring) {
+              zone.ring = ring;
+              continue;
+            }
           }
           try {
             const fetched = await fetchBoundary(zone.query);
@@ -1268,11 +1308,20 @@
               cache[zone.id] = { ts: Date.now(), ring: zone.ring };
             } else {
               console.warn("Limite incohérente avec les GPS pour", zone.name, "→ emprise réelle");
-              zone.ring = fallbackRing(zone.bounds);
+              zone.ring = ringForZone(zone) || fetched;
             }
           } catch (err) {
             console.warn("Limite introuvable pour", zone.name, err);
-            zone.ring = fallbackRing(zone.bounds);
+            zone.ring = ringForZone(zone);
+          }
+          if (!zone.ring) {
+            zone.ring = [
+              [0, 0],
+              [0, 0.01],
+              [0.01, 0.01],
+              [0.01, 0],
+              [0, 0],
+            ];
           }
           await sleep(420);
         }
