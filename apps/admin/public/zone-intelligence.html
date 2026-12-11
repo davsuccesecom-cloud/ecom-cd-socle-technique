@@ -1997,7 +1997,8 @@
 
       // ---------- Enquête IA ----------
       function aiContextText(zone) {
-        return `${zone.flow} colis · ${zone.failed} échecs terrain · ${zone.cancelled} annulés closing · ${totalFailedOf(zone)} échecs totaux (${Math.round((totalFailedOf(zone) / Math.max(1, zone.flow)) * 100)}%)`;
+        const cancelledLabel = `${zone.cancelled} annulé${Number(zone.cancelled) > 1 ? "s" : ""} closing`;
+        return `${zone.flow} colis · ${zone.failed} échecs terrain · ${cancelledLabel} · ${totalFailedOf(zone)} échecs totaux (${Math.round((totalFailedOf(zone) / Math.max(1, zone.flow)) * 100)}%)`;
       }
       function anomalyText(zone) {
         const list = Array.isArray(zone.anomalies) ? zone.anomalies : [];

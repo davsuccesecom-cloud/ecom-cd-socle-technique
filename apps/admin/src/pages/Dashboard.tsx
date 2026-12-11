@@ -527,6 +527,7 @@ export default function Dashboard({ workspaceId, onLogout, userEmail, adminId }:
             "fr-FR"
           )} (${zone.gpsCoverage ?? 0} % de couverture GPS)`
         : "couverture GPS non disponible";
+    const totalFailed = Number(zone.totalFailed ?? zone.failed + zone.cancelled);
     const prompt = `Analyse les refus et trouvons une solution.
 Fais-moi l'enquête des rejets dans les zones à forte densité.
 Enquête sur les causes techniques et propose des approches de solution.
@@ -550,7 +551,7 @@ DONNÉES DE LA ZONE
 - Livrés : ${zone.delivered.toLocaleString("fr-FR")}
 - Échecs terrain : ${zone.failed.toLocaleString("fr-FR")}
 - Annulées closing : ${zone.cancelled.toLocaleString("fr-FR")}
-- Échecs totaux : ${zone.totalFailed.toLocaleString("fr-FR")}
+- Échecs totaux : ${totalFailed.toLocaleString("fr-FR")}
 - Taux de livraison : ${zoneRate} %
 - Cash en circulation : ${zone.cash.toLocaleString("fr-FR")} XOF
 - Motif dominant : ${zone.topReason || "non renseigné"}
