@@ -35,6 +35,8 @@ import {
   MapPin,
   Navigation,
   Target,
+  Plus,
+  MessageSquare,
 } from "lucide-react";
 import { saveAccountingLedgerEntry, generateClosureFromOrders } from "../lib/accountingLedger";
 import {
@@ -419,6 +421,66 @@ const formatTime = (ts: unknown) => {
   return isNaN(d.getTime()) ? "" : d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 };
 
+interface AiChatThread {
+  id: string;
+  title: string;
+  color: string;
+  country?: string;
+  kind?: "general" | "zone" | "vigie" | "custom";
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+const DEFAULT_THREAD_ID = "general";
+const VIGIE_THREAD_ID = "vigie";
+const DEFAULT_THREAD: AiChatThread = {
+  id: DEFAULT_THREAD_ID,
+  title: "Direction générale",
+  color: "#6d7cff",
+  kind: "general",
+};
+
+const THREAD_PALETTE = ["#6d7cff", "#34d399", "#fbbf24", "#fb7185", "#a78bfa", "#38bdf8", "#f97316", "#22d3ee"];
+
+const COUNTRY_THREAD_COLORS: Record<string, string> = {
+  TG: "#fb7185",
+  BJ: "#34d399",
+  CI: "#fbbf24",
+  BF: "#a78bfa",
+  SN: "#38bdf8",
+  ML: "#f97316",
+  NE: "#22d3ee",
+  GH: "#4ade80",
+  CM: "#e879f9",
+  NG: "#a3e635",
+};
+
+function slugifyThread(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40) || "zone";
+}
+
+function makeThreadTitle(text: string): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) return "Nouvelle analyse";
+  return clean.length > 52 ? `${clean.slice(0, 52)}…` : clean;
+}
+
+function formatThreadTime(ts?: number): string {
+  if (!ts) return "";
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return "";
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return sameDay
+    ? d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleDateString("fr-FR", { day: "2-digit", month: "short" });
+}
+
 function isFinancialAuditReport(content: string): boolean {
   if (!content || content.length < 120) return false;
   const lower = content.toLowerCase();
@@ -747,6 +809,9 @@ export default function AiAssistant({
   onClearInitialPrompt,
 }: AiAssistantProps) {
   const [messages, setMessages] = useState<AiChatMessage[]>([]);
+  const [threads, setThreads] = useState<AiChatThread[]>([]);
+  const [threadsLoaded, setThreadsLoaded] = useState(false);
+  const [activeThreadId, setActiveThreadId] = useState(DEFAULT_THREAD_ID);
   const [inputPrompt, setInputPrompt] = useState("");
   const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -1771,10 +1836,26 @@ export default function AiAssistant({
     };
   }, [orders, closeuses, livreurs, team, cashEntries, closeuseRemunTotals, livreurRemunTotals, codInsights, stocks, connections]);
 
-  // Extract all chart artifacts generated across the conversation
+  const threadMessages = useMemo(
+    () => messages.filter((m) => (m.threadId || DEFAULT_THREAD_ID) === activeThreadId),
+    [messages, activeThreadId]
+  );
+
+  const threadStats = useMemo(() => {
+    const map: Record<string, { count: number; last: number }> = {};
+    for (const m of messages) {
+      const id = m.threadId || DEFAULT_THREAD_ID;
+      if (!map[id]) map[id] = { count: 0, last: 0 };
+      map[id].count += 1;
+      map[id].last = Math.max(map[id].last, m.timestamp || 0);
+    }
+    return map;
+  }, [messages]);
+
+  // Extract all chart artifacts generated across the active chat page
   const chartArtifacts = useMemo(() => {
     const list: { id: string; spec: ChartSpec; timestamp: number }[] = [];
-    for (const m of messages) {
+    for (const m of threadMessages) {
       if (m.sender !== "assistant") continue;
       const parts = splitMessage(m.content);
       parts.forEach((p, idx) => {
@@ -1788,7 +1869,7 @@ export default function AiAssistant({
       });
     }
     return list.reverse();
-  }, [messages]);
+  }, [threadMessages]);
 
   // Déployer automatiquement le panneau d'artefacts dès qu'une courbe est générée par l'IA
   const prevChartsCountRef = useRef(chartArtifacts.length);
@@ -1825,6 +1906,44 @@ export default function AiAssistant({
     return () => unsub();
   }, [workspaceId]);
 
+  // Pages de chat : liste persistée, une page par zone / sujet / veille.
+  useEffect(() => {
+    if (!workspaceId) return;
+    setThreadsLoaded(false);
+    const db = getDb();
+    const col = collection(db, "workspaces", workspaceId, "aiAssistantThreads");
+    const q = query(col, orderBy("updatedAt", "desc"));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list: AiChatThread[] = [];
+        snap.forEach((d) => {
+          list.push({ id: d.id, ...d.data() } as AiChatThread);
+        });
+        setThreads(list);
+        setThreadsLoaded(true);
+      },
+      () => setThreadsLoaded(true)
+    );
+    return () => unsub();
+  }, [workspaceId]);
+
+  useEffect(() => {
+    if (!workspaceId || !threadsLoaded) return;
+    if (threads.some((t) => t.id === DEFAULT_THREAD_ID)) return;
+    void setDoc(
+      doc(getDb(), "workspaces", workspaceId, "aiAssistantThreads", DEFAULT_THREAD_ID),
+      { ...DEFAULT_THREAD, createdAt: Date.now(), updatedAt: Date.now() },
+      { merge: true }
+    );
+  }, [workspaceId, threadsLoaded, threads]);
+
+  useEffect(() => {
+    if (!threadsLoaded || threads.length === 0) return;
+    if (threads.some((t) => t.id === activeThreadId)) return;
+    setActiveThreadId(threads[0].id);
+  }, [threadsLoaded, threads, activeThreadId]);
+
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
@@ -1841,7 +1960,7 @@ export default function AiAssistant({
 
   useEffect(() => {
     if (stickRef.current) scrollToBottom();
-  }, [messages, loading]);
+  }, [threadMessages, loading]);
 
   useEffect(() => {
     const ta = textareaRef.current;
@@ -1858,6 +1977,7 @@ export default function AiAssistant({
           skipSavingUserMsg?: boolean;
           displayContent?: string;
           contextCard?: AiInvestigationCard;
+          threadId?: string;
         } = false
   ) => {
     const options =
@@ -1865,6 +1985,9 @@ export default function AiAssistant({
     const prompt = (textToSend ?? inputPrompt).trim();
     if (!prompt || loading) return;
 
+    const targetThreadId = options.threadId || activeThreadId || DEFAULT_THREAD_ID;
+    const activeThreadMeta = threads.find((t) => t.id === targetThreadId);
+    setActiveThreadId(targetThreadId);
     setInputPrompt("");
     setErrorMsg("");
     setLastFailedPrompt(null);
@@ -1885,13 +2008,35 @@ export default function AiAssistant({
           sender: "user",
           content: displayContent,
           timestamp: Date.now(),
+          threadId: targetThreadId,
           ...(safeContextCard ? { contextCard: safeContextCard } : {}),
           ...(displayContent !== prompt ? { hiddenContent: prompt } : {}),
         };
         await setDoc(doc(db, "workspaces", workspaceId, "aiAssistantChats", userMsgId), userMsg);
+
+        const isUntitled = !activeThreadMeta || activeThreadMeta.title === "Nouvelle analyse";
+        await setDoc(
+          doc(db, "workspaces", workspaceId, "aiAssistantThreads", targetThreadId),
+          {
+            id: targetThreadId,
+            updatedAt: Date.now(),
+            ...(isUntitled
+              ? {
+                  title: safeContextCard ? `Enquête — ${safeContextCard.zoneName}` : makeThreadTitle(displayContent),
+                  color:
+                    activeThreadMeta?.color ||
+                    (safeContextCard
+                      ? COUNTRY_THREAD_COLORS[safeContextCard.country] || "#6d7cff"
+                      : THREAD_PALETTE[threads.length % THREAD_PALETTE.length]),
+                }
+              : {}),
+          },
+          { merge: true }
+        );
       }
 
       const history = messages
+        .filter((m) => (m.threadId || DEFAULT_THREAD_ID) === targetThreadId)
         .filter((m) => Boolean((m.hiddenContent || m.content || "").trim()))
         .slice(-12)
         .map((m) => ({
@@ -1927,8 +2072,14 @@ export default function AiAssistant({
         sender: "assistant",
         content: reply,
         timestamp: Date.now(),
+        threadId: targetThreadId,
       };
       await setDoc(doc(db, "workspaces", workspaceId, "aiAssistantChats", botMsgId), botMsg);
+      await setDoc(
+        doc(db, "workspaces", workspaceId, "aiAssistantThreads", targetThreadId),
+        { id: targetThreadId, updatedAt: Date.now() },
+        { merge: true }
+      );
     } catch (err) {
       const formatted = formatFirebaseError(err);
       setLastFailedPrompt(prompt);
@@ -1943,19 +2094,46 @@ export default function AiAssistant({
       const p = initialPrompt;
       const card = initialCard || undefined;
       onClearInitialPrompt?.();
-      void handleSendMessage(p, {
-        displayContent: card?.question,
-        contextCard: card,
-      });
+
+      if (card) {
+        const zoneThreadId = `zone_${card.country}_${slugifyThread(card.zoneName)}`;
+        void (async () => {
+          try {
+            await setDoc(
+              doc(getDb(), "workspaces", workspaceId, "aiAssistantThreads", zoneThreadId),
+              {
+                id: zoneThreadId,
+                title: `Enquête — ${card.zoneName}`,
+                color: COUNTRY_THREAD_COLORS[card.country] || "#6d7cff",
+                country: card.country,
+                kind: "zone",
+                createdAt: Date.now(),
+                updatedAt: Date.now(),
+              },
+              { merge: true }
+            );
+          } catch {
+            // La page sera créée au premier message si l'écriture échoue ici.
+          }
+          setActiveThreadId(zoneThreadId);
+          void handleSendMessage(p, {
+            displayContent: card.question,
+            contextCard: card,
+            threadId: zoneThreadId,
+          });
+        })();
+      } else {
+        void handleSendMessage(p);
+      }
     }
   }, [initialPrompt, initialCard, historyLoaded, loading]);
 
   const handleClearHistory = async () => {
     if (!workspaceId || clearingBusy) return;
-    const idsToDelete = messages.map((m) => m.id);
-    // Retour visuel instantané : ferme la modale et vide l'écran immédiatement sans bloquer sur "Validation..."
+    const idsToDelete = threadMessages.map((m) => m.id);
+    // Retour visuel instantané : ferme la modale et vide uniquement la page active.
     setConfirmClearOpen(false);
-    setMessages([]);
+    setMessages((prev) => prev.filter((m) => !idsToDelete.includes(m.id)));
     setErrorMsg("");
     if (idsToDelete.length === 0) return;
 
@@ -2135,7 +2313,7 @@ export default function AiAssistant({
           });
         }
 
-        // L'IA écrit toute seule directement dans son éditeur de conversation
+        // L'IA écrit toute seule dans une page dédiée, sans polluer les enquêtes de zone.
         const autoMsgId = `bot_auto_${Date.now()}`;
         const autoContent = [
           `### 🔔 Rappel Automatique — Vigie Logistique (${context.teamName})`,
@@ -2144,11 +2322,25 @@ export default function AiAssistant({
           `Vous pouvez me poser n'importe quelle question sur ces commandes, la caisse des livreurs ou la logistique terrain.`,
         ].join("\n\n");
 
+        await setDoc(
+          doc(db, "workspaces", workspaceId, "aiAssistantThreads", VIGIE_THREAD_ID),
+          {
+            id: VIGIE_THREAD_ID,
+            title: "Vigie & alertes",
+            color: "#fbbf24",
+            kind: "vigie",
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          },
+          { merge: true }
+        );
+
         await setDoc(doc(db, "workspaces", workspaceId, "aiAssistantChats", autoMsgId), {
           id: autoMsgId,
           sender: "assistant",
           content: autoContent,
           timestamp: Date.now(),
+          threadId: VIGIE_THREAD_ID,
         });
       }
     } catch {
@@ -2166,12 +2358,117 @@ export default function AiAssistant({
     return () => window.clearTimeout(timer);
   }, [workspaceId, team?.id, historyLoaded, orders.length]);
 
-  const isEmpty = messages.length === 0;
+  const isEmpty = threadMessages.length === 0;
+  const activeThread = threads.find((t) => t.id === activeThreadId) || DEFAULT_THREAD;
   const canSend = inputPrompt.trim().length > 0 && !loading;
+
+  const handleCreateThread = async () => {
+    if (!workspaceId) return;
+    const id = `thread_${Date.now()}`;
+    const color = THREAD_PALETTE[threads.length % THREAD_PALETTE.length];
+    try {
+      await setDoc(doc(getDb(), "workspaces", workspaceId, "aiAssistantThreads", id), {
+        id,
+        title: "Nouvelle analyse",
+        color,
+        kind: "custom",
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+      setActiveThreadId(id);
+      setInputPrompt("");
+      setErrorMsg("");
+    } catch (err) {
+      setErrorMsg(formatFirebaseError(err).message);
+    }
+  };
 
   return (
     <div className="mx-auto w-full max-w-7xl">
       <div className="flex h-[calc(100dvh-6.25rem)] min-h-[560px] overflow-hidden rounded-2xl border border-surface-border bg-surface-raised shadow-sm">
+        {/* Pages de chat : une page par zone, veille ou sujet */}
+        <aside className="hidden w-60 shrink-0 flex-col border-r border-surface-border bg-surface/30 md:flex">
+          <div className="border-b border-surface-border px-3 py-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <MessageSquare className="h-3.5 w-3.5 text-brand" />
+                Pages de chat
+              </div>
+              <button
+                type="button"
+                onClick={handleCreateThread}
+                title="Nouvelle page de chat"
+                className="flex h-6 w-6 items-center justify-center rounded-md border border-surface-border bg-surface text-slate-400 transition hover:border-brand/40 hover:text-brand"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <p className="mt-1 text-[10px] leading-relaxed text-slate-500">
+              Une page par zone, veille ou sujet.
+            </p>
+          </div>
+
+          <div className="flex-1 space-y-1 overflow-y-auto p-2">
+            {!threadsLoaded ? (
+              <div className="px-2 py-3 text-[10px] text-slate-500">Chargement des pages…</div>
+            ) : (
+              threads.map((t) => {
+                const active = t.id === activeThreadId;
+                const stats = threadStats[t.id] || { count: 0, last: 0 };
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setActiveThreadId(t.id)}
+                    className={`flex w-full items-start gap-2 rounded-xl border px-2 py-2 text-left transition ${
+                      active
+                        ? "border-brand/30 bg-brand/10"
+                        : "border-transparent hover:border-surface-border hover:bg-surface/60"
+                    }`}
+                  >
+                    <span
+                      className="mt-0.5 h-8 w-1.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: t.color || "#6d7cff" }}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className={`block truncate text-[11px] font-semibold ${
+                          active ? "text-slate-100" : "text-slate-300"
+                        }`}
+                      >
+                        {t.title || "Nouvelle analyse"}
+                      </span>
+                      <span className="mt-0.5 flex items-center gap-1 text-[9.5px] text-slate-500">
+                        <span>{stats.count} msg</span>
+                        {stats.last ? (
+                          <>
+                            <span>·</span>
+                            <span>{formatThreadTime(stats.last)}</span>
+                          </>
+                        ) : null}
+                      </span>
+                    </span>
+                    {t.kind === "vigie" ? (
+                      <BellRing className="mt-1 h-3 w-3 shrink-0 text-amber-400" />
+                    ) : null}
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          <div className="border-t border-surface-border p-2">
+            <button
+              type="button"
+              onClick={handleCreateThread}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-surface-border bg-surface/40 px-2 py-2 text-[10.5px] font-semibold text-slate-400 transition hover:border-brand/40 hover:text-brand"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Nouvelle page
+            </button>
+          </div>
+        </aside>
+
         {/* Left / Main Chat Column */}
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Top Workspace Toolbar */}
@@ -2190,7 +2487,9 @@ export default function AiAssistant({
                     Temps réel
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="truncate text-[11px] text-slate-500">
+                  <span className="font-semibold text-slate-300">{activeThread.title}</span>
+                  <span className="mx-1.5 text-slate-600">·</span>
                   {context.totalOrders} cmd · {context.confirmedOrders} confirmées ({context.confirmationRate}%) ·{" "}
                   {context.deliveredOrders} livrées ({context.deliveryRate}%)
                 </p>
@@ -2198,6 +2497,26 @@ export default function AiAssistant({
             </div>
 
             <div className="flex items-center gap-2">
+              <select
+                value={activeThreadId}
+                onChange={(e) => setActiveThreadId(e.target.value)}
+                className="max-w-[130px] rounded-lg border border-surface-border bg-surface px-2 py-1.5 text-[10px] font-medium text-slate-300 outline-none sm:max-w-[180px] md:hidden"
+                aria-label="Changer de page de chat"
+              >
+                {threads.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title || "Nouvelle analyse"}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handleCreateThread}
+                title="Nouvelle page de chat"
+                className="flex h-7 w-7 items-center justify-center rounded-lg border border-surface-border bg-surface text-slate-400 transition hover:border-brand/40 hover:text-brand md:hidden"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
               {allTeams.length > 0 && onSelectTeam && (
                 <MarketSelector
                   teams={allTeams}
@@ -2285,7 +2604,7 @@ export default function AiAssistant({
                   </div>
                 ) : (
                   <div className="space-y-6">
-                    {messages.map((m) => {
+                    {threadMessages.map((m) => {
                       const isUser = m.sender === "user";
                       const contextCard = isUser ? m.contextCard || parseLegacyZonePrompt(m.content) : null;
                       const question =
@@ -2611,9 +2930,9 @@ export default function AiAssistant({
 
       <ConfirmDialog
         open={confirmClearOpen}
-        title="Réinitialiser la session d'analyse"
-        message="Efface uniquement l'historique visuel de cette conversation avec l'Analyste Direction. Vos commandes, votre comptabilité, la caisse livreurs et vos bilans restent 100 % intacts."
-        confirmLabel="Effacer l'historique"
+        title={`Vider la page « ${activeThread.title} »`}
+        message="Efface uniquement l'historique de cette page de chat. Les autres pages, vos commandes, votre comptabilité, la caisse livreurs et vos bilans restent 100 % intacts."
+        confirmLabel="Vider cette page"
         danger
         loading={clearingBusy}
         onConfirm={handleClearHistory}

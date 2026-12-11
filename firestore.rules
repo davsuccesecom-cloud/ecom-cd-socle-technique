@@ -329,6 +329,11 @@ service cloud.firestore {
         allow read, write: if isAdmin(workspaceId);
       }
 
+      // Pages de chat de l'analyste IA (une page par zone, veille ou sujet)
+      match /aiAssistantThreads/{threadId} {
+        allow read, write: if isAdmin(workspaceId);
+      }
+
       // Versements de caisse fin de journée et retenues/imprévus livreurs
       match /cashSettlements/{settlementId} {
         allow read, write: if isAdmin(workspaceId);

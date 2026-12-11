@@ -215,6 +215,8 @@ export interface AiChatMessage {
     title: string;
     data: { label: string; positive: number; negative: number; neutral: number }[];
   };
+  /** Page de chat à laquelle appartient le message. */
+  threadId?: string;
   /** Contexte structuré affiché à la place du prompt brut. */
   contextCard?: AiInvestigationCard;
   /** Prompt complet envoyé au modèle mais non affiché dans la conversation. */
