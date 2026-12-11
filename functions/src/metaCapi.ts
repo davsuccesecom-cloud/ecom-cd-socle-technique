@@ -1,6 +1,16 @@
 import * as crypto from "crypto";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 
+/**
+ * Un Pixel Meta est toujours un identifiant numérique (ex. 1160941260193325).
+ * Certains payloads Azify envoient l'e-mail du compte publicitaire dans le
+ * champ pixelId : sans ce garde-fou, l'API Graph répond
+ * "Object with ID 'xxx@gmail.com' does not exist" et l'événement est perdu.
+ */
+export function isValidMetaPixelId(value: unknown): value is string {
+  return /^\d{8,20}$/.test(String(value ?? "").trim());
+}
+
 export interface MetaCapiConfig {
   enabled: boolean;
   pixelId: string;

@@ -146,6 +146,16 @@ function cleanReason(value: unknown): string {
   return raw;
 }
 
+function coordsFromText(value: unknown): [number, number] | null {
+  if (typeof value !== "string") return null;
+  const m = value.match(/([+-]?\d{1,3}\.\d{3,})\s*,\s*([+-]?\d{1,3}\.\d{3,})/);
+  if (!m) return null;
+  const lat = Number(m[1]);
+  const lng = Number(m[2]);
+  if (Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0) return [lat, lng];
+  return null;
+}
+
 function orderCoords(order: Order): [number, number] | null {
   const o = order as any;
   const lat = Number(o.latitude ?? o.shopifyData?.latitude);
@@ -156,6 +166,19 @@ function orderCoords(order: Order): [number, number] | null {
     const [gpsLat, gpsLng] = rawGps.split(",").map((part: string) => Number(part.trim()));
     if (Number.isFinite(gpsLat) && Number.isFinite(gpsLng) && gpsLat !== 0 && gpsLng !== 0) {
       return [gpsLat, gpsLng];
+    }
+  }
+  // Lien Google Maps envoyé par Azify (?q=lat,lng, @lat,lng, ll=…)
+  const fromUrl =
+    coordsFromText(o.googleMapsUrl) ?? coordsFromText(o.shopifyData?.googleMapsUrl);
+  if (fromUrl) return fromUrl;
+  // Attributs de note (position_gps / google_maps_url) sur les anciennes commandes
+  const attrs = o.shopifyData?.noteAttributes;
+  if (Array.isArray(attrs)) {
+    for (const attr of attrs) {
+      if (!/gps|coord|maps/i.test(String(attr?.name || ""))) continue;
+      const found = coordsFromText(attr?.value);
+      if (found) return found;
     }
   }
   return null;

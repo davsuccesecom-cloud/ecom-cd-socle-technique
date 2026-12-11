@@ -1355,14 +1355,19 @@ exports.onOrderUpdated = (0, firestore_1.onDocumentUpdated)({ document: "workspa
             after.shopifyData?.testEventCode ||
             after.shopifyData?.noteAttributes?.some((a) => a.name === "capi_test_code" || a.name === "is_test"));
         const isEligibleCapi = (!after.capiIsolated && after.trafficSource === "meta_ads") || isTestOrder;
+        // Le pixel réel de l'équipe prime toujours. Un pixelId provenant d'Azify
+        // n'est accepté que s'il est numérique (certains marchands envoient leur
+        // e-mail à la place du pixel, ce qui casse l'API Graph).
+        const orderPixelId = String(after.pixelId || "").trim();
+        const teamPixelId = String(team?.metaCapiConfig?.pixelId || "").trim();
+        const targetPixelId = (0, metaCapi_1.isValidMetaPixelId)(orderPixelId) ? orderPixelId : teamPixelId;
         if (!isPhoneAlreadyTracked &&
             isEligibleCapi &&
             !after.capiSent &&
             team?.metaCapiConfig?.enabled &&
-            (team.metaCapiConfig.pixelId || after.pixelId) &&
+            (0, metaCapi_1.isValidMetaPixelId)(targetPixelId) &&
             metaAccessToken) {
             try {
-                const targetPixelId = after.pixelId || team.metaCapiConfig.pixelId;
                 const targetTestCode = after.testEventCode || after.capiTestCode || team.metaCapiConfig.testEventCode;
                 const capiRes = await (0, metaCapi_1.sendMetaPurchaseEvent)({
                     ...team.metaCapiConfig,
@@ -1434,11 +1439,14 @@ exports.onOrderUpdated = (0, firestore_1.onDocumentUpdated)({ document: "workspa
         const metaAccessToken = team?.metaCapiConfig?.enabled
             ? await (0, metaAuth_1.getMetaAccessToken)(workspaceId, after.teamId)
             : "";
+        const orderPixelId = String(after.pixelId || "").trim();
+        const teamPixelId = String(team?.metaCapiConfig?.pixelId || "").trim();
+        const confPixelId = (0, metaCapi_1.isValidMetaPixelId)(orderPixelId) ? orderPixelId : teamPixelId;
         if (team?.metaCapiConfig?.enabled &&
-            team.metaCapiConfig.pixelId &&
+            (0, metaCapi_1.isValidMetaPixelId)(confPixelId) &&
             metaAccessToken) {
             try {
-                const targetPixelId = after.pixelId || team.metaCapiConfig.pixelId;
+                const targetPixelId = confPixelId;
                 const confRes = await (0, metaCapi_1.sendMetaConfirmedEvent)({ ...team.metaCapiConfig, pixelId: targetPixelId, accessToken: metaAccessToken }, {
                     id: orderId,
                     sourceRowId: after.sourceRowId,

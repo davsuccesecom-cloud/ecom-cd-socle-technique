@@ -34,6 +34,7 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AFRICAN_CURRENCIES = exports.ALL_54_AFRICAN_DIAL_CODES = exports.ALL_54_AFRICAN_COUNTRIES_MAP = void 0;
+exports.isValidMetaPixelId = isValidMetaPixelId;
 exports.normalizeCurrency = normalizeCurrency;
 exports.normalizeCountryCode = normalizeCountryCode;
 exports.cleanPhoneForMeta = cleanPhoneForMeta;
@@ -42,6 +43,15 @@ exports.sendMetaPurchaseEvent = sendMetaPurchaseEvent;
 exports.sendMetaConfirmedEvent = sendMetaConfirmedEvent;
 const crypto = __importStar(require("crypto"));
 const libphonenumber_js_1 = require("libphonenumber-js");
+/**
+ * Un Pixel Meta est toujours un identifiant numérique (ex. 1160941260193325).
+ * Certains payloads Azify envoient l'e-mail du compte publicitaire dans le
+ * champ pixelId : sans ce garde-fou, l'API Graph répond
+ * "Object with ID 'xxx@gmail.com' does not exist" et l'événement est perdu.
+ */
+function isValidMetaPixelId(value) {
+    return /^\d{8,20}$/.test(String(value ?? "").trim());
+}
 function sha256(str) {
     if (!str)
         return "";

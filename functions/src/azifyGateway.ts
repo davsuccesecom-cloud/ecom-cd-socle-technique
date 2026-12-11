@@ -1,5 +1,6 @@
 import { detectAfricanCountry, cleanAfricanPhone } from "./shopifyTracking";
 import { sendMetaPurchaseEvent, MetaOrderData } from "./metaCapi";
+import { isValidMetaPixelId } from "./metaCapi";
 import * as crypto from "crypto";
 import * as admin from "firebase-admin";
 import { onRequest } from "firebase-functions/v2/https";
@@ -912,7 +913,7 @@ export const azifyGateway = onRequest(
         }
 
         const connData = connDoc?.data() || {};
-        const incomingPixelId = String(
+        const incomingPixelIdRaw = String(
           body.pixelId ||
           root.pixelId ||
           root.metaPixelId ||
@@ -920,6 +921,7 @@ export const azifyGateway = onRequest(
           root.pixel_id ||
           ""
         ).trim();
+        const incomingPixelId = isValidMetaPixelId(incomingPixelIdRaw) ? incomingPixelIdRaw : "";
         const incomingCountry = String(
           body.country ||
           root.country ||
@@ -1661,7 +1663,7 @@ export const azifyGateway = onRequest(
           let assignedTeamName = "";
 
           // 1. ROUTAGE PRIORITAIRE PAR PIXEL ID (Attribution Meta Ads & Isolation produit étanche)
-          const incomingPixelId = String(
+          const incomingPixelIdRaw = String(
             item.pixelId ||
             item.metaPixelId ||
             item.pixel_id ||
@@ -1669,6 +1671,9 @@ export const azifyGateway = onRequest(
             (item.meta && (item.meta.pixelId || item.meta.pixel_id)) ||
             ""
           ).trim();
+          // Azify envoie parfois l'e-mail du compte pub au lieu du pixel :
+          // on ignore toute valeur non numérique pour ne pas casser Meta CAPI.
+          const incomingPixelId = isValidMetaPixelId(incomingPixelIdRaw) ? incomingPixelIdRaw : "";
 
           if (incomingPixelId) {
             const pixelTeam = teamsList.find(t => (t as any).metaCapiConfig?.pixelId === incomingPixelId);
@@ -1945,7 +1950,7 @@ export const azifyGateway = onRequest(
         const shopDomain = String(req.headers["x-azify-shop-domain"] || req.query.shopDomain || root.shopDomain || root.storeDomain || body.shopDomain || "").trim().toLowerCase();
 
         let targetWorkspaceId = String(body.workspaceId || root.workspaceId || root.workspace_id || "").trim();
-        const incomingPixelId = String(
+        const incomingPixelIdRaw = String(
           root.pixelId ||
           root.metaPixelId ||
           root.pixel_id ||
@@ -1954,6 +1959,8 @@ export const azifyGateway = onRequest(
           (root.meta && (root.meta.pixelId || root.meta.pixel_id)) ||
           ""
         ).trim();
+        // Même garde-fou que pour l'ingestion batch : jamais d'e-mail en pixel.
+        const incomingPixelId = isValidMetaPixelId(incomingPixelIdRaw) ? incomingPixelIdRaw : "";
 
         const noteAttrsInitial = Array.isArray(root.note_attributes) ? root.note_attributes : [];
         const rawExplicitTeamId = String(
