@@ -299,22 +299,25 @@ function buildZones(teams: Team[], orders: Order[], livreurs: AppUser[]): ZoneDa
     const zoneName = team?.name || g.teamName || topCityByCount?.city || "Zone";
     const cityName = topCityByCount?.city || zoneName;
 
-    const hotspots: Hotspot[] = cities.slice(0, 2).map((c: any, i: number) => ({
-      lat: c.coordCount ? c.latSum / c.coordCount : lat + (i === 0 ? 0.02 : -0.015),
-      lng: c.coordCount ? c.lngSum / c.coordCount : lng + (i === 0 ? 0.02 : -0.015),
-      label: c.city,
-      failures: c.cancelled + c.failed,
-      total: c.count,
-    }));
-    if (hotspots.length === 0) {
-      hotspots.push({
-        lat,
-        lng,
-        label: cityName,
-        failures: totalFailed,
-        total: flow,
-      });
-    }
+    // Points chauds cartographiques : uniquement des quartiers qui ont
+    // réellement des échecs ET un GPS réel. Avant, les 2 premiers quartiers
+    // étaient marqués « chauds » même avec 0 échec, et une position était
+    // inventée quand le GPS manquait : une seule cellule pouvait donc
+    // s'afficher en rouge sur toute une zone sans aucun rejet réel.
+    const hotspots: Hotspot[] = cities
+      .filter((c: any) => c.coordCount > 0 && c.cancelled + c.failed > 0)
+      .sort(
+        (a: any, b: any) =>
+          b.cancelled + b.failed - (a.cancelled + a.failed) || b.count - a.count
+      )
+      .slice(0, 2)
+      .map((c: any) => ({
+        lat: c.latSum / c.coordCount,
+        lng: c.lngSum / c.coordCount,
+        label: c.city,
+        failures: c.cancelled + c.failed,
+        total: c.count,
+      }));
 
     // Emprise réelle des points GPS : la carte ne s'appuie plus sur un
     // rectangle arbitraire ni sur une ville mal géocodée.

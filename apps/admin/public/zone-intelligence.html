@@ -1502,7 +1502,9 @@
             });
             targetCell = best;
           }
-          if (targetCell) {
+          // Un seul échec ne suffit pas à peindre toute une cellule : sans ce
+          // seuil, un point chaud à 1 rejet colorait une zone entière en rouge.
+          if (targetCell && Number(h.failures) >= 2) {
             // Le point chaud est réel ; ses totaux restent affichés séparément
             // pour ne pas mélanger les colis géolocalisés et les colis du quartier.
             targetCell.hot = true;
@@ -1540,13 +1542,16 @@
         if (state.mode === "analyse") {
           const rejectRate = cell.rejected / Math.max(1, cell.orders);
           const deliveryRate = cell.delivered / Math.max(1, cell.orders);
-          if (cell.hot || rejectRate > 0.35) {
+          // Un échantillon de 1 ou 2 colis ne permet pas de conclure : un seul
+          // rejet donnait 100 % et peignait toute la cellule en rouge.
+          const enoughData = cell.orders >= 3;
+          if (cell.hot || (enoughData && rejectRate > 0.35)) {
             return { color: "#fb7185", weight: cell.hot ? 1.5 : 1, opacity: 0.9, fillColor: "#fb7185", fillOpacity: cell.hot ? 0.38 : 0.3, className: "cell bad" };
           }
-          if (rejectRate > 0.2) {
+          if (enoughData && rejectRate > 0.2) {
             return { color: "#fbbf24", weight: 0.8, opacity: 0.7, fillColor: "#fbbf24", fillOpacity: 0.24, className: "cell warn" };
           }
-          if (deliveryRate > 0.62) {
+          if (enoughData && deliveryRate > 0.62) {
             return { color: "#34d399", weight: 0.6, opacity: 0.55, fillColor: "#34d399", fillOpacity: 0.2, className: "cell ok" };
           }
           return { color: "rgba(109,124,255,.35)", weight: 0.5, opacity: 0.4, fillColor: "#6d7cff", fillOpacity: 0.07, className: "cell" };
