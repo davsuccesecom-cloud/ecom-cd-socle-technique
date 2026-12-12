@@ -772,12 +772,16 @@ export default function MetaCapiConnector({ workspaceId, team, allTeams = [], or
             {isAlreadyConfigured && (
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-400 border border-emerald-500/20">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Actif
+                {currentOwner === "azify" ? "Pixel connecté · non utilisé" : "Actif"}
               </span>
             )}
           </div>
           <p className="mt-1 text-xs text-slate-400">
-            Envoie automatiquement les événements d'achat (Purchase) à Meta lors de la livraison réelle pour optimiser vos pubs Facebook/Instagram.
+            {currentOwner === "waritrack"
+              ? "WariTrack envoie automatiquement Purchase à la livraison réelle et Confirmé au closing."
+              : currentOwner === "azify"
+                ? "Azify est propriétaire des événements Meta : WariTrack n'envoie aucun Purchase ni Confirmé."
+                : "Aucun événement Meta n'est envoyé pour cette équipe, même si un pixel reste connecté."}
           </p>
         </div>
       </div>
