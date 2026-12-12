@@ -47,6 +47,7 @@ interface ParametresProps {
   team: Team | null;
   teams?: Team[];
   orders?: Order[];
+  teamsLoading?: boolean;
 }
 
 type SettingsCategory = "integrations" | "operations" | "security_brand";
@@ -180,7 +181,7 @@ const SETTINGS_TABS: TabDefinition[] = [
   },
 ];
 
-export default function Parametres({ workspaceId, team, teams = [], orders = [] }: ParametresProps) {
+export default function Parametres({ workspaceId, team, teams = [], orders = [], teamsLoading = false }: ParametresProps) {
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>("integrations");
   const [activeTab, setActiveTab] = useState<SettingsTab>("shopify");
 
@@ -201,6 +202,10 @@ export default function Parametres({ workspaceId, team, teams = [], orders = [] 
   };
 
   const ActiveIcon = activeTabDef.icon;
+
+  // Évite d'afficher « Aucun marché sélectionné » pendant que les équipes
+  // arrivent de Firestore (au premier rendu teams est encore vide).
+  const teamPending = Boolean(teamsLoading && !team);
 
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-6">
@@ -333,6 +338,8 @@ export default function Parametres({ workspaceId, team, teams = [], orders = [] 
         {activeTab === "rules" && (
           team ? (
             <TeamSettingsForm key={team.id} workspaceId={workspaceId} team={team} />
+          ) : teamPending ? (
+            <SettingsPanelSkeleton />
           ) : (
             <EmptyTeamNotice />
           )
@@ -341,6 +348,8 @@ export default function Parametres({ workspaceId, team, teams = [], orders = [] 
         {activeTab === "shopify" && (
           team ? (
             <ShopifyFluxManager workspaceId={workspaceId} team={team} allTeams={teams} />
+          ) : teamPending ? (
+            <SettingsPanelSkeleton />
           ) : (
             <EmptyTeamNotice />
           )
@@ -349,6 +358,8 @@ export default function Parametres({ workspaceId, team, teams = [], orders = [] 
         {activeTab === "azify" && (
           team ? (
             <AzifyFluxManager workspaceId={workspaceId} team={team} allTeams={teams} />
+          ) : teamPending ? (
+            <SettingsPanelSkeleton />
           ) : (
             <EmptyTeamNotice />
           )
@@ -357,6 +368,8 @@ export default function Parametres({ workspaceId, team, teams = [], orders = [] 
         {activeTab === "print" && (
           team ? (
             <PrintReceiptConfig workspaceId={workspaceId} team={team} />
+          ) : teamPending ? (
+            <SettingsPanelSkeleton />
           ) : (
             <EmptyTeamNotice />
           )
@@ -368,6 +381,8 @@ export default function Parametres({ workspaceId, team, teams = [], orders = [] 
               <MetaCapiConnector workspaceId={workspaceId} team={team} allTeams={teams} orders={orders} />
               <MetaSecretMigrationCard />
             </div>
+          ) : teamPending ? (
+            <SettingsPanelSkeleton />
           ) : (
             <EmptyTeamNotice />
           )
@@ -388,6 +403,27 @@ function EmptyTeamNotice() {
       <p className="mt-1 text-xs text-slate-500">
         Sélectionnez une équipe en haut de page pour configurer ses paramètres.
       </p>
+    </div>
+  );
+}
+
+function SettingsPanelSkeleton() {
+  return (
+    <div
+      className="animate-pulse space-y-4 rounded-2xl border border-surface-border bg-surface-raised p-5"
+      aria-busy="true"
+      aria-label="Chargement des paramètres du marché"
+    >
+      <div className="flex items-center gap-2">
+        <div className="h-4 w-4 rounded bg-slate-700/40" />
+        <div className="h-4 w-52 rounded bg-slate-700/40" />
+      </div>
+      <div className="h-3 w-72 max-w-full rounded bg-slate-700/25" />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="h-24 rounded-xl bg-slate-700/20" />
+        <div className="h-24 rounded-xl bg-slate-700/20" />
+      </div>
+      <div className="h-9 w-48 rounded-lg bg-slate-700/25" />
     </div>
   );
 }

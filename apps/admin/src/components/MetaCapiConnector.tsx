@@ -224,6 +224,10 @@ export default function MetaCapiConnector({ workspaceId, team, allTeams = [], or
     setTestCode(team.metaCapiConfig?.testEventCode || storedCode);
     setManualPixelId(team.metaCapiConfig?.pixelId || "");
     setManualToken("");
+    // L'accordéon manuel doit suivre l'état réel du pixel : si la config de
+    // l'équipe arrive après le premier rendu (ou change), on évite de laisser
+    // affiché « connecter un pixel » alors que le pixel est déjà actif.
+    setShowManual(!team.metaCapiConfig?.enabled);
     setBridgeSession(null);
     try {
       const saved = localStorage.getItem(`meta_capi_test_${team.id}`);

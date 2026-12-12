@@ -904,7 +904,7 @@ MÉTHODE ATTENDUE
               teams={teams}
             />
           ) : page === "settings" ? (
-            <Parametres workspaceId={workspaceId} team={activeTeam} teams={teams} orders={allOrders} />
+            <Parametres workspaceId={workspaceId} team={activeTeam} teams={teams} orders={allOrders} teamsLoading={teamsLoading} />
           ) : (
             <div className="space-y-4">
               {/* 1. Primary Live Shopify-Style Analytics Deck */}

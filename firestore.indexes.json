@@ -1,14 +1,6 @@
 {
   "indexes": [
     {
-      "collectionGroup": "commandes",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "closeuseAssigneeId", "order": "ASCENDING" },
-        { "fieldPath": "dateCreation", "order": "DESCENDING" }
-      ]
-    },
-    {
       "collectionGroup": "orders",
       "queryScope": "COLLECTION",
       "fields": [
@@ -22,15 +14,6 @@
       "fields": [
         { "fieldPath": "teamId", "order": "ASCENDING" },
         { "fieldPath": "closeuseId", "order": "ASCENDING" },
-        { "fieldPath": "timestamps.received", "order": "DESCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "orders",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "teamId", "order": "ASCENDING" },
-        { "fieldPath": "livreurId", "order": "ASCENDING" },
         { "fieldPath": "timestamps.received", "order": "DESCENDING" }
       ]
     },
@@ -45,22 +28,6 @@
     {
       "collectionGroup": "orders",
       "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "closeuseId", "order": "ASCENDING" },
-        { "fieldPath": "timestamps.received", "order": "DESCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "orders",
-      "queryScope": "COLLECTION_GROUP",
-      "fields": [
-        { "fieldPath": "closeuseId", "order": "ASCENDING" },
-        { "fieldPath": "timestamps.received", "order": "ASCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "orders",
-      "queryScope": "COLLECTION_GROUP",
       "fields": [
         { "fieldPath": "closeuseId", "order": "ASCENDING" },
         { "fieldPath": "timestamps.received", "order": "DESCENDING" }
@@ -103,14 +70,6 @@
       "collectionGroup": "orders",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "teamId", "order": "ASCENDING" },
-        { "fieldPath": "statutLivreur", "order": "ASCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "orders",
-      "queryScope": "COLLECTION",
-      "fields": [
         { "fieldPath": "sheetId", "order": "ASCENDING" },
         { "fieldPath": "sourceRowId", "order": "ASCENDING" }
       ]
@@ -145,15 +104,6 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "userId", "order": "ASCENDING" },
-        { "fieldPath": "createdAt", "order": "DESCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "trackingSessions",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "phoneNormalized", "order": "ASCENDING" },
-        { "fieldPath": "shopDomain", "order": "ASCENDING" },
         { "fieldPath": "createdAt", "order": "DESCENDING" }
       ]
     }
