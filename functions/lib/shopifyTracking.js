@@ -42,6 +42,7 @@ const crypto = __importStar(require("crypto"));
 const admin = __importStar(require("firebase-admin"));
 const https_1 = require("firebase-functions/v2/https");
 const libphonenumber_js_1 = require("libphonenumber-js");
+const metaOwnership_1 = require("./metaOwnership");
 function getDb() {
     const firestore = admin.firestore();
     try {
@@ -1111,9 +1112,9 @@ exports.shopifyWebhook = (0, https_1.onRequest)(async (req, res) => {
         const precisionGps = noteMap["precision_gps"] || noteMap["accuracy"] || null;
         // Meta Pixel & CAPI Coordination (Azify <-> WariTrack)
         const azifyMetaEvent = String(noteMap["meta_event_sent"] || root.meta_event_sent || "").toLowerCase();
-        const alreadySentPurchase = noteMap["capi_sent"] === "true" ||
-            root.capiSent === true ||
-            root.capi_sent === true ||
+        const alreadySentPurchase = (0, metaOwnership_1.isTruthyFlag)(noteMap["capi_sent"]) ||
+            (0, metaOwnership_1.isTruthyFlag)(root.capiSent) ||
+            (0, metaOwnership_1.isTruthyFlag)(root.capi_sent) ||
             azifyMetaEvent === "purchase";
         const incomingPixelId = String(noteMap["pixel_id"] ||
             noteMap["pixelid"] ||

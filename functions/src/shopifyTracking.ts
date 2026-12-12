@@ -10,6 +10,7 @@ import * as crypto from "crypto";
 import * as admin from "firebase-admin";
 import { onRequest } from "firebase-functions/v2/https";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
+import { isTruthyFlag } from "./metaOwnership";
 
 function getDb(): admin.firestore.Firestore {
   const firestore = admin.firestore();
@@ -1160,9 +1161,9 @@ export const shopifyWebhook = onRequest(
       // Meta Pixel & CAPI Coordination (Azify <-> WariTrack)
       const azifyMetaEvent = String(noteMap["meta_event_sent"] || root.meta_event_sent || "").toLowerCase();
       const alreadySentPurchase =
-        noteMap["capi_sent"] === "true" ||
-        root.capiSent === true ||
-        root.capi_sent === true ||
+        isTruthyFlag(noteMap["capi_sent"]) ||
+        isTruthyFlag(root.capiSent) ||
+        isTruthyFlag(root.capi_sent) ||
         azifyMetaEvent === "purchase";
 
       const incomingPixelId = String(

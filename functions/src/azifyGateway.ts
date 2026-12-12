@@ -1,7 +1,7 @@
 import { detectAfricanCountry, cleanAfricanPhone } from "./shopifyTracking";
 import { sendMetaPurchaseEvent, MetaOrderData } from "./metaCapi";
 import { isValidMetaPixelId } from "./metaCapi";
-import { resolveTeamMetaEventOwner } from "./metaOwnership";
+import { resolveTeamMetaEventOwner, isTruthyFlag } from "./metaOwnership";
 import * as crypto from "crypto";
 import * as admin from "firebase-admin";
 import { onRequest } from "firebase-functions/v2/https";
@@ -1740,7 +1740,7 @@ export const azifyGateway = onRequest(
           const isTestOrder = Boolean(item.isTest || item.is_test || item.capiTestCode || item.capi_test_code);
           const isMetaAds = Boolean(fbclid || fbc || item.trafficSource === "meta_ads" || item.source === "facebook" || item.source === "instagram" || isTestOrder);
           const azifyMetaEvent = String(item.metaEventSent || item.meta_event_sent || "").toLowerCase();
-          const alreadySentPurchase = Boolean(item.capiSent === true || item.capi_sent === true || azifyMetaEvent === "purchase");
+          const alreadySentPurchase = Boolean(isTruthyFlag(item.capiSent) || isTruthyFlag(item.capi_sent) || azifyMetaEvent === "purchase");
 
           // Propriétaire unique des événements Meta. Une preuve d'envoi Azify
           // verrouille l'équipe en mode "azify" (aucun envoi WariTrack).
@@ -2215,7 +2215,7 @@ export const azifyGateway = onRequest(
         // seuls fbc/fbclid ou une source Meta explicite qualifient le trafic.
         const isMetaAds = Boolean(fbclid || fbc || root.trafficSource === "meta_ads" || root.source === "facebook" || root.source === "instagram" || isTestOrder);
         const azifyMetaEvent = String(root.metaEventSent || root.meta_event_sent || "").toLowerCase();
-        const alreadySentPurchase = Boolean(root.capiSent === true || root.capi_sent === true || azifyMetaEvent === "purchase");
+        const alreadySentPurchase = Boolean(isTruthyFlag(root.capiSent) || isTruthyFlag(root.capi_sent) || azifyMetaEvent === "purchase");
 
         // Propriétaire unique : même garde-fou que l'ingestion batch.
         let assignedTeamData: any = null;

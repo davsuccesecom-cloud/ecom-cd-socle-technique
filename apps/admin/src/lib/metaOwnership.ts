@@ -11,6 +11,13 @@ export function resolveMetaEventOwner(config?: MetaCapiConfig | null): MetaEvent
   return "none";
 }
 
+/** Accepte true, 1, "true", "1", "yes", "oui" (payloads Azify hétérogènes). */
+export function isTruthyFlag(value: unknown): boolean {
+  if (value === true || value === 1) return true;
+  const normalized = String(value ?? "").trim().toLowerCase();
+  return normalized === "true" || normalized === "1" || normalized === "yes" || normalized === "oui";
+}
+
 /**
  * Vrai si la commande prouve qu'Azify a déjà envoyé Purchase.
  * Une commande avec capiSent=true mais pas encore livrée ne peut venir que
@@ -24,7 +31,7 @@ export function detectAzifyPurchaseEvidence(order: any): boolean {
   const metaEvent = String(order.metaEventSent || order.meta_event_sent || "").toLowerCase();
   if (metaEvent === "purchase") return true;
 
-  const sent = order.capiSent === true || order.capi_sent === true;
+  const sent = isTruthyFlag(order.capiSent) || isTruthyFlag(order.capi_sent);
   if (!sent) return false;
 
   const delivered = Boolean(

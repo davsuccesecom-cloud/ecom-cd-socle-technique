@@ -1580,7 +1580,7 @@ exports.azifyGateway = (0, https_1.onRequest)({
                 const isTestOrder = Boolean(item.isTest || item.is_test || item.capiTestCode || item.capi_test_code);
                 const isMetaAds = Boolean(fbclid || fbc || item.trafficSource === "meta_ads" || item.source === "facebook" || item.source === "instagram" || isTestOrder);
                 const azifyMetaEvent = String(item.metaEventSent || item.meta_event_sent || "").toLowerCase();
-                const alreadySentPurchase = Boolean(item.capiSent === true || item.capi_sent === true || azifyMetaEvent === "purchase");
+                const alreadySentPurchase = Boolean((0, metaOwnership_1.isTruthyFlag)(item.capiSent) || (0, metaOwnership_1.isTruthyFlag)(item.capi_sent) || azifyMetaEvent === "purchase");
                 // Propriétaire unique des événements Meta. Une preuve d'envoi Azify
                 // verrouille l'équipe en mode "azify" (aucun envoi WariTrack).
                 const assignedTeam = teamsList.find((t) => t.id === assignedTeamId);
@@ -2005,7 +2005,7 @@ exports.azifyGateway = (0, https_1.onRequest)({
             // seuls fbc/fbclid ou une source Meta explicite qualifient le trafic.
             const isMetaAds = Boolean(fbclid || fbc || root.trafficSource === "meta_ads" || root.source === "facebook" || root.source === "instagram" || isTestOrder);
             const azifyMetaEvent = String(root.metaEventSent || root.meta_event_sent || "").toLowerCase();
-            const alreadySentPurchase = Boolean(root.capiSent === true || root.capi_sent === true || azifyMetaEvent === "purchase");
+            const alreadySentPurchase = Boolean((0, metaOwnership_1.isTruthyFlag)(root.capiSent) || (0, metaOwnership_1.isTruthyFlag)(root.capi_sent) || azifyMetaEvent === "purchase");
             // Propriétaire unique : même garde-fou que l'ingestion batch.
             let assignedTeamData = null;
             if (assignedTeamId) {

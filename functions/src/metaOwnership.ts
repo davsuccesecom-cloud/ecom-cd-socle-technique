@@ -9,6 +9,13 @@ import * as admin from "firebase-admin";
  */
 export type MetaEventOwner = "waritrack" | "azify" | "none";
 
+/** Accepte true, 1, "true", "1", "yes", "oui" (payloads Azify hétérogènes). */
+export function isTruthyFlag(value: unknown): boolean {
+  if (value === true || value === 1) return true;
+  const normalized = String(value ?? "").trim().toLowerCase();
+  return normalized === "true" || normalized === "1" || normalized === "yes" || normalized === "oui";
+}
+
 /**
  * Résolution pure, sans I/O. Utilisée partout où l'on doit savoir qui envoie.
  * Rétrocompatibilité : sans champ explicite, un pixel actif signifie que
@@ -40,7 +47,7 @@ export function detectEarlyAzifyPurchase(order: any): boolean {
   const metaEvent = String(order.metaEventSent || order.meta_event_sent || "").toLowerCase();
   if (metaEvent === "purchase") return true;
 
-  const sent = order.capiSent === true || order.capi_sent === true;
+  const sent = isTruthyFlag(order.capiSent) || isTruthyFlag(order.capi_sent);
   if (!sent) return false;
 
   const delivered = Boolean(
