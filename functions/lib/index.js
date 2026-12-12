@@ -47,6 +47,7 @@ const libphonenumber_js_1 = require("libphonenumber-js");
 const sheetsSync_1 = require("./sheetsSync");
 const codInsights_1 = require("./codInsights");
 const metaCapi_1 = require("./metaCapi");
+const metaOwnership_1 = require("./metaOwnership");
 const metaAuth_1 = require("./metaAuth");
 var shopifyTracking_2 = require("./shopifyTracking");
 Object.defineProperty(exports, "trackSession", { enumerable: true, get: function () { return shopifyTracking_2.trackSession; } });
@@ -1292,6 +1293,17 @@ exports.onOrderUpdated = (0, firestore_1.onDocumentUpdated)({ document: "workspa
         }
         const teamSnap = await db.collection("workspaces").doc(workspaceId).collection("teams").doc(after.teamId).get();
         const team = teamSnap.data();
+        // Propriétaire unique des événements Meta : si Azify a déjà envoyé
+        // Purchase, l'équipe est automatiquement verrouillée en mode Azify et
+        // WariTrack ne doit jamais renvoyer l'événement.
+        const metaEventOwner = await (0, metaOwnership_1.resolveTeamMetaEventOwner)(db, workspaceId, after.teamId, team, after);
+        // Conflit explicite : WariTrack est propriétaire mais Azify déclare avoir
+        // envoyé Purchase. On ne renvoie pas et on remonte l'alerte dans l'UI.
+        if (metaEventOwner === "waritrack" &&
+            (after.capiSentBy === "azify" ||
+                String(after.metaEventSent || "").toLowerCase() === "purchase")) {
+            await ref.update({ metaConflict: "azify_purchase_detected" }).catch(() => { });
+        }
         await Promise.all([
             after.closeuseId
                 ? incrementRemuneration(workspaceId, after.closeuseId, "closeuse", team?.remunerationCloseusePerOrder ?? 0, after.amount)
@@ -1370,7 +1382,8 @@ exports.onOrderUpdated = (0, firestore_1.onDocumentUpdated)({ document: "workspa
         const orderPixelId = String(after.pixelId || "").trim();
         const teamPixelId = String(team?.metaCapiConfig?.pixelId || "").trim();
         const targetPixelId = (0, metaCapi_1.isValidMetaPixelId)(orderPixelId) ? orderPixelId : teamPixelId;
-        if (!isPhoneAlreadyTracked &&
+        if (metaEventOwner === "waritrack" &&
+            !isPhoneAlreadyTracked &&
             isEligibleCapi &&
             !after.capiSent &&
             team?.metaCapiConfig?.enabled &&
@@ -1405,7 +1418,7 @@ exports.onOrderUpdated = (0, firestore_1.onDocumentUpdated)({ document: "workspa
                     temperature: after.temperature,
                 });
                 if (capiRes.success) {
-                    await ref.update({ capiSent: true });
+                    await ref.update({ capiSent: true, capiSentBy: "waritrack" });
                 }
             }
             catch (capiErr) {
@@ -1447,13 +1460,17 @@ exports.onOrderUpdated = (0, firestore_1.onDocumentUpdated)({ document: "workspa
         (hasMetaSignalConfirmed || (!after.capiIsolated && after.trafficSource === "meta_ads"))) {
         const teamSnap = await db.collection("workspaces").doc(workspaceId).collection("teams").doc(after.teamId).get();
         const team = teamSnap.data();
+        // Même propriétaire unique que pour Purchase : WariTrack n'envoie
+        // l'événement de confirmation que s'il possède le tracking de l'équipe.
+        const confirmedEventOwner = await (0, metaOwnership_1.resolveTeamMetaEventOwner)(db, workspaceId, after.teamId, team, after);
         const metaAccessToken = team?.metaCapiConfig?.enabled
             ? await (0, metaAuth_1.getMetaAccessToken)(workspaceId, after.teamId)
             : "";
         const orderPixelId = String(after.pixelId || "").trim();
         const teamPixelId = String(team?.metaCapiConfig?.pixelId || "").trim();
         const confPixelId = (0, metaCapi_1.isValidMetaPixelId)(orderPixelId) ? orderPixelId : teamPixelId;
-        if (team?.metaCapiConfig?.enabled &&
+        if (confirmedEventOwner === "waritrack" &&
+            team?.metaCapiConfig?.enabled &&
             (0, metaCapi_1.isValidMetaPixelId)(confPixelId) &&
             metaAccessToken) {
             try {
@@ -1480,7 +1497,7 @@ exports.onOrderUpdated = (0, firestore_1.onDocumentUpdated)({ document: "workspa
                     temperature: after.temperature || "hot",
                 });
                 if (confRes.success) {
-                    await ref.update({ capiConfirmedSent: true });
+                    await ref.update({ capiConfirmedSent: true, capiConfirmedSentBy: "waritrack" });
                 }
             }
             catch (confErr) {

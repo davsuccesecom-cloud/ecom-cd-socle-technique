@@ -18,6 +18,7 @@ import {
 } from "./sheetsSync";
 import { recordCodOrderOutcome } from "./codInsights";
 import { sendMetaPurchaseEvent, sendMetaConfirmedEvent, isValidMetaPixelId, hasMetaClickSignal } from "./metaCapi";
+import { resolveTeamMetaEventOwner } from "./metaOwnership";
 import {
   fetchMetaAdAccountsAndPixels,
   setupMetaSystemUserAndPixel,
@@ -1515,6 +1516,21 @@ export const onOrderUpdated = onDocumentUpdated(
       const teamSnap = await db.collection("workspaces").doc(workspaceId).collection("teams").doc(after.teamId).get();
       const team = teamSnap.data();
 
+      // Propriétaire unique des événements Meta : si Azify a déjà envoyé
+      // Purchase, l'équipe est automatiquement verrouillée en mode Azify et
+      // WariTrack ne doit jamais renvoyer l'événement.
+      const metaEventOwner = await resolveTeamMetaEventOwner(db, workspaceId, after.teamId, team, after);
+
+      // Conflit explicite : WariTrack est propriétaire mais Azify déclare avoir
+      // envoyé Purchase. On ne renvoie pas et on remonte l'alerte dans l'UI.
+      if (
+        metaEventOwner === "waritrack" &&
+        (after.capiSentBy === "azify" ||
+          String((after as any).metaEventSent || "").toLowerCase() === "purchase")
+      ) {
+        await ref.update({ metaConflict: "azify_purchase_detected" }).catch(() => {});
+      }
+
       await Promise.all([
         after.closeuseId
           ? incrementRemuneration(workspaceId, after.closeuseId, "closeuse", team?.remunerationCloseusePerOrder ?? 0, after.amount)
@@ -1613,6 +1629,7 @@ export const onOrderUpdated = onDocumentUpdated(
       const targetPixelId = isValidMetaPixelId(orderPixelId) ? orderPixelId : teamPixelId;
 
       if (
+        metaEventOwner === "waritrack" &&
         !isPhoneAlreadyTracked &&
         isEligibleCapi &&
         !after.capiSent &&
@@ -1652,7 +1669,7 @@ export const onOrderUpdated = onDocumentUpdated(
             }
           );
           if (capiRes.success) {
-            await ref.update({ capiSent: true });
+            await ref.update({ capiSent: true, capiSentBy: "waritrack" });
           }
         } catch (capiErr) {
           console.error("Échec de l'envoi Meta CAPI lors de la livraison :", capiErr);
@@ -1709,6 +1726,10 @@ export const onOrderUpdated = onDocumentUpdated(
       const teamSnap = await db.collection("workspaces").doc(workspaceId).collection("teams").doc(after.teamId).get();
       const team = teamSnap.data();
 
+      // Même propriétaire unique que pour Purchase : WariTrack n'envoie
+      // l'événement de confirmation que s'il possède le tracking de l'équipe.
+      const confirmedEventOwner = await resolveTeamMetaEventOwner(db, workspaceId, after.teamId, team, after);
+
       const metaAccessToken = team?.metaCapiConfig?.enabled
         ? await getMetaAccessToken(workspaceId, after.teamId)
         : "";
@@ -1718,6 +1739,7 @@ export const onOrderUpdated = onDocumentUpdated(
       const confPixelId = isValidMetaPixelId(orderPixelId) ? orderPixelId : teamPixelId;
 
       if (
+        confirmedEventOwner === "waritrack" &&
         team?.metaCapiConfig?.enabled &&
         isValidMetaPixelId(confPixelId) &&
         metaAccessToken
@@ -1749,7 +1771,7 @@ export const onOrderUpdated = onDocumentUpdated(
             }
           );
           if (confRes.success) {
-            await ref.update({ capiConfirmedSent: true });
+            await ref.update({ capiConfirmedSent: true, capiConfirmedSentBy: "waritrack" });
           }
         } catch (confErr) {
           console.error("Échec de l'envoi Meta CommandeConfirmee :", confErr);

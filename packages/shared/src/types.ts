@@ -21,6 +21,8 @@ export interface Workspace {
   createdAt: number;
 }
 
+export type MetaEventOwner = "waritrack" | "azify" | "none";
+
 export interface MetaCapiConfig {
   enabled: boolean;
   pixelId: string;
@@ -28,6 +30,16 @@ export interface MetaCapiConfig {
   hasAccessToken?: boolean;
   currency?: string;
   testEventCode?: string;
+  /**
+   * Propriétaire unique des événements Meta de l'équipe.
+   * - waritrack : WariTrack envoie Purchase (livraison) et Confirmé (closing).
+   * - azify     : Azify envoie tout ; WariTrack n'envoie jamais rien.
+   * - none      : aucun événement Meta n'est envoyé.
+   * Absent = rétrocompatibilité (pixel actif => waritrack, sinon none).
+   */
+  eventOwner?: MetaEventOwner;
+  eventOwnerUpdatedAt?: number;
+  eventOwnerSource?: "manual" | "detected" | "default";
   adAccountId?: string;
   adAccountName?: string;
   pixelName?: string;
@@ -141,6 +153,11 @@ export interface Order {
   capiSent: boolean;
   capiConfirmedSent?: boolean;
   capiIsolated?: boolean; // true si isolé du tracking Meta (ex: numéro doublon / accès libre site)
+  /** Qui a réellement envoyé le Purchase : Azify (ingestion) ou WariTrack (livraison). */
+  capiSentBy?: "azify" | "waritrack";
+  metaEventSent?: string;
+  /** Conflit détecté : Azify envoie Purchase alors que WariTrack est propriétaire. */
+  metaConflict?: "azify_purchase_detected";
   trafficSource?: "meta_ads" | "tiktok_ads" | "google_ads" | "organique" | "acces_libre_site"; // qualification d'attribution multi-canaux
   isDuplicatePhone?: boolean; // true si ce numéro a déjà commandé
   previousOrdersCount?: number;

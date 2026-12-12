@@ -365,7 +365,7 @@ export default function Parametres({ workspaceId, team, teams = [], orders = [] 
         {activeTab === "metacapi" && (
           team ? (
             <div className="space-y-4">
-              <MetaCapiConnector workspaceId={workspaceId} team={team} allTeams={teams} />
+              <MetaCapiConnector workspaceId={workspaceId} team={team} allTeams={teams} orders={orders} />
               <MetaSecretMigrationCard />
             </div>
           ) : (

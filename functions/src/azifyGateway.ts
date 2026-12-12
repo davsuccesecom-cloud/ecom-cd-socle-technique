@@ -1,6 +1,7 @@
 import { detectAfricanCountry, cleanAfricanPhone } from "./shopifyTracking";
 import { sendMetaPurchaseEvent, MetaOrderData } from "./metaCapi";
 import { isValidMetaPixelId } from "./metaCapi";
+import { resolveTeamMetaEventOwner } from "./metaOwnership";
 import * as crypto from "crypto";
 import * as admin from "firebase-admin";
 import { onRequest } from "firebase-functions/v2/https";
@@ -1741,6 +1742,21 @@ export const azifyGateway = onRequest(
           const azifyMetaEvent = String(item.metaEventSent || item.meta_event_sent || "").toLowerCase();
           const alreadySentPurchase = Boolean(item.capiSent === true || item.capi_sent === true || azifyMetaEvent === "purchase");
 
+          // Propriétaire unique des événements Meta. Une preuve d'envoi Azify
+          // verrouille l'équipe en mode "azify" (aucun envoi WariTrack).
+          const assignedTeam = teamsList.find((t) => t.id === assignedTeamId);
+          const metaEventOwner = await resolveTeamMetaEventOwner(
+            db,
+            targetWorkspaceId,
+            assignedTeamId,
+            assignedTeam,
+            item
+          );
+          const metaConflict =
+            metaEventOwner === "waritrack" && alreadySentPurchase
+              ? "azify_purchase_detected"
+              : undefined;
+
           const orderRef = db.collection("workspaces").doc(targetWorkspaceId).collection("orders").doc(orderId);
           const orderDoc: Record<string, any> = {
             id: orderId,
@@ -1796,7 +1812,9 @@ export const azifyGateway = onRequest(
             },
             timestamps: { received: now },
             capiSent: alreadySentPurchase,
+            capiSentBy: alreadySentPurchase ? "azify" : undefined,
             metaEventSent: alreadySentPurchase ? "Purchase" : (azifyMetaEvent === "lead" ? "Lead" : undefined),
+            metaConflict,
             testEventCode: item.capiTestCode || item.capi_test_code || item.testEventCode || undefined,
             purgeAt: null,
           };
@@ -1805,7 +1823,14 @@ export const azifyGateway = onRequest(
           }
 
           batch.set(orderRef, orderDoc, { merge: true });
-          results.push({ orderId, teamId: assignedTeamId, teamName: assignedTeamName, countryCode });
+          results.push({
+            orderId,
+            teamId: assignedTeamId,
+            teamName: assignedTeamName,
+            countryCode,
+            metaEventOwner,
+            metaEventId: orderId ? `${String(orderId).replace(/[^a-zA-Z0-9_-]/g, "")}_purchase` : undefined,
+          });
         }
 
         await batch.commit();
@@ -2192,6 +2217,26 @@ export const azifyGateway = onRequest(
         const azifyMetaEvent = String(root.metaEventSent || root.meta_event_sent || "").toLowerCase();
         const alreadySentPurchase = Boolean(root.capiSent === true || root.capi_sent === true || azifyMetaEvent === "purchase");
 
+        // Propriétaire unique : même garde-fou que l'ingestion batch.
+        let assignedTeamData: any = null;
+        if (assignedTeamId) {
+          try {
+            const atSnap = await db.collection("workspaces").doc(targetWorkspaceId).collection("teams").doc(assignedTeamId).get();
+            assignedTeamData = atSnap.data() || null;
+          } catch {}
+        }
+        const metaEventOwner = await resolveTeamMetaEventOwner(
+          db,
+          targetWorkspaceId,
+          assignedTeamId,
+          assignedTeamData,
+          root
+        );
+        const metaConflict =
+          metaEventOwner === "waritrack" && alreadySentPurchase
+            ? "azify_purchase_detected"
+            : undefined;
+
         const now = Date.now();
         const orderDoc: Record<string, any> = {
           id: orderId,
@@ -2260,7 +2305,9 @@ export const azifyGateway = onRequest(
             delivered: null,
           },
           capiSent: alreadySentPurchase,
+          capiSentBy: alreadySentPurchase ? "azify" : undefined,
           metaEventSent: alreadySentPurchase ? "Purchase" : (azifyMetaEvent === "lead" ? "Lead" : undefined),
+          metaConflict,
           testEventCode: root.capiTestCode || root.capi_test_code || root.testEventCode || undefined,
           purgeAt: null,
           isUnrouted: Boolean(isUnrouted),
@@ -2270,79 +2317,11 @@ export const azifyGateway = onRequest(
         }
 
         await existingOrderRef.set(orderDoc);
-        // Mode Testing Produit ou Immédiat : envoi immédiat de l'événement Purchase à Meta CAPI
-        const isImmediatePurchase = Boolean(
-          isTestOrder ||
-          connData.capiMode === "immediate" ||
-          connData.sendPurchaseOnOrder === true ||
-          root.sendPurchase === true ||
-          root.sendPurchaseNow === true ||
-          root.triggerCapi === true ||
-          root.isTestingProduct === true ||
-          root.mode === "purchase" ||
-          root.mode === "testing" ||
-          root.event === "Purchase" ||
-          root.eventName === "Purchase" ||
-          azifyMetaEvent === "purchase"
-        );
 
-        if (isImmediatePurchase && targetWorkspaceId && assignedTeamId) {
-          try {
-            const teamSnap = await db.collection("workspaces").doc(targetWorkspaceId).collection("teams").doc(assignedTeamId).get();
-            const tData = teamSnap.data();
-            let mToken = "";
-            if (tData?.metaCapiConfig?.enabled) {
-              const secSnap = await db.collection("workspaces").doc(targetWorkspaceId).collection("teams").doc(assignedTeamId).collection("secrets").doc("metaCapi").get();
-              if (secSnap.exists) mToken = String(secSnap.data()?.accessToken || "").trim();
-            }
-            const pId = incomingPixelId || tData?.metaCapiConfig?.pixelId;
-            const tCode = String(root.capiTestCode || root.capi_test_code || root.testEventCode || tData?.metaCapiConfig?.testEventCode || "").trim();
-            if (tData?.metaCapiConfig?.enabled && pId && mToken) {
-              const testCapiRes = await sendMetaPurchaseEvent(
-                {
-                  ...tData.metaCapiConfig,
-                  pixelId: pId,
-                  accessToken: mToken,
-                  testEventCode: tCode || undefined,
-                },
-                {
-                  id: orderId,
-                  orderNumber,
-                  clientName: orderDoc.clientName,
-                  clientPhoneFormatted: orderDoc.clientPhoneFormatted,
-                  clientPhoneRaw: orderDoc.clientPhoneRaw,
-                  city: orderDoc.city,
-                  country: countryCode,
-                  product: orderDoc.product,
-                  quantity: orderDoc.quantity,
-                  amount: orderDoc.amount,
-                  fbp: fbp || undefined,
-                  fbc: fbc || undefined,
-                  fbclid: fbclid || undefined,
-                  browserIp: clientIp || undefined,
-                  userAgent: userAgent || undefined,
-                  pageUrl: root.pageUrl || root.referrer || undefined,
-                  shopDomain: connData.shopDomain || root.shopDomain || undefined,
-                  temperature: orderDoc.temperature,
-                }
-              );
-              if (testCapiRes.success) {
-                orderDoc.capiSent = true;
-                orderDoc.testCapiSent = true;
-                orderDoc.testCapiResponse = testCapiRes.data || true;
-                await existingOrderRef.update({
-                  capiSent: true,
-                  testCapiSent: true,
-                  testCapiResponse: testCapiRes.data || true,
-                }).catch(() => {});
-                console.log("azifyGateway: Événement Purchase CAPI envoyé immédiatement pour commande " + orderId + " (Mode: " + (connData.capiMode === "immediate" ? "Testing Produit" : (isTestOrder ? "Test" : "Direct")) + ")");
-              }
-            }
-          } catch (tErr) {
-            console.warn("azifyGateway: Erreur envoi test CAPI immédiat:", tErr);
-          }
-        }
-
+        // Aucun envoi Purchase immédiat ici : le propriétaire unique des
+        // événements Meta (eventOwner) décide. En mode "azify", c'est Azify
+        // qui envoie ; en mode "waritrack", WariTrack envoie à la livraison.
+        // Cela supprime définitivement le double événement à l'ingestion.
 
         if (connDoc) {
           try {
@@ -2356,6 +2335,8 @@ export const azifyGateway = onRequest(
 
         const executionTimeMs = Date.now() - startTime;
         console.log(`azifyGateway [Direct API]: Commande ${orderId} reçue en ${executionTimeMs}ms et routée vers ${assignedTeamName} (${assignedTeamId}) - Pays: ${countryCode} - Montant Net: ${pricingInfo.amount} (Code: ${pricingInfo.promoCode || 'aucun'}, -${pricingInfo.discountAmount})`);
+
+        const responseEventRef = String(orderNumber || orderId).replace(/[^a-zA-Z0-9_-]/g, "");
 
         res.status(200).json({
           success: true,
@@ -2371,6 +2352,10 @@ export const azifyGateway = onRequest(
           quantity: qtyInfo.quantity,
           mapUrl: mapInfo.mapUrl,
           isUnrouted,
+          // Protocole anti-double : Azify connaît le propriétaire et peut
+          // utiliser exactement le même event_id que WariTrack si nécessaire.
+          metaEventOwner,
+          metaEventId: responseEventRef ? `${responseEventRef}_purchase` : undefined,
           executionTimeMs,
           message: "Commande Azify reçue et routée avec succès via l'API Directe.",
         });

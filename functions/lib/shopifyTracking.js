@@ -1286,6 +1286,7 @@ exports.shopifyWebhook = (0, https_1.onRequest)(async (req, res) => {
             },
             pixelId: incomingPixelId || undefined,
             capiSent: alreadySentPurchase,
+            capiSentBy: alreadySentPurchase ? "azify" : undefined,
             metaEventSent: alreadySentPurchase ? "Purchase" : (azifyMetaEvent === "lead" ? "Lead" : undefined),
             testEventCode: testEventCode || undefined,
             purgeAt: null,
@@ -1570,6 +1571,25 @@ async function syncOrderUpdateToAzify(workspaceId, orderData, status) {
         const targetUrl = conn?.azifyWebhookUrl || (cleanDomain ? `https://${cleanDomain}/api/integrations/waritrack/webhook` : null);
         if (!targetUrl)
             return;
+        // Contexte de tracking : permet à Azify de savoir s'il doit tirer le
+        // Purchase à la livraison, avec le même event_id que WariTrack (le cas
+        // échéant, Meta dédoublonne automatiquement les deux envois).
+        let metaEventOwner;
+        let currency;
+        try {
+            const teamSnap = await getDb()
+                .collection("workspaces")
+                .doc(workspaceId)
+                .collection("teams")
+                .doc(orderData.teamId)
+                .get();
+            const teamData = teamSnap.data() || {};
+            const cfg = teamData.metaCapiConfig || {};
+            metaEventOwner = cfg.eventOwner || (cfg.enabled && cfg.pixelId ? "waritrack" : "none");
+            currency = cfg.currency || teamData.currency;
+        }
+        catch { }
+        const cleanOrderRef = String(orderNumber).replace(/[^a-zA-Z0-9_-]/g, "");
         const payload = {
             orderId: orderNumber,
             orderNumber: orderNumber,
@@ -1579,6 +1599,18 @@ async function syncOrderUpdateToAzify(workspaceId, orderData, status) {
             amountCollected: status === "delivered" ? orderData.amount : undefined,
             failureReason: orderData.deliveryFailureReason || orderData.rejectionReason || undefined,
             notes: orderData.deliveryFieldNote || orderData.fieldNote || undefined,
+            // Contexte Purchase pour le mode scaling A (Azify émetteur).
+            metaEventOwner,
+            purchaseReady: status === "delivered",
+            eventId: cleanOrderRef ? `${cleanOrderRef}_purchase` : undefined,
+            currency,
+            product: orderData.product || undefined,
+            quantity: orderData.quantity || undefined,
+            tracking: {
+                fbp: orderData.shopifyData?.fbp || orderData.fbp || undefined,
+                fbc: orderData.shopifyData?.fbc || orderData.fbc || undefined,
+                fbclid: orderData.shopifyData?.fbclid || orderData.fbclid || undefined,
+            },
             verifyToken: conn?.verifyToken || undefined,
             shopDomain: cleanDomain,
             timestamp: Date.now(),

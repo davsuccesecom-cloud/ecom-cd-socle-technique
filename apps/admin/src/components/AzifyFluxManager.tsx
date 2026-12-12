@@ -42,6 +42,7 @@ import {
   Zap,
 } from "lucide-react";
 import { formatFirebaseError } from "../lib/firebaseErrors";
+import { resolveMetaEventOwner } from "../lib/metaOwnership";
 import AzifyConnectionSheet from "./AzifyConnectionSheet";
 import { AzifyLogo } from "./ConnectorLogos";
 
@@ -204,6 +205,9 @@ export default function AzifyFluxManager({
   team,
   allTeams,
 }: AzifyFluxManagerProps) {
+  // Propriétaire unique des événements Meta (réglé dans Paramètres → Meta CAPI).
+  const metaEventOwner = resolveMetaEventOwner(team.metaCapiConfig);
+
   const [connections, setConnections] = useState<AzifyConn[]>([]);
   const [unroutedOrders, setUnroutedOrders] = useState<ShopifyUnroutedOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -568,30 +572,6 @@ export default function AzifyFluxManager({
       setActionError("Impossible de joindre la passerelle d'événement test Meta CAPI.");
     } finally {
       setTestingCapiId(null);
-    }
-  };
-
-  const [updatingCapiModeId, setUpdatingCapiModeId] = useState<string | null>(null);
-
-  const handleUpdateCapiMode = async (connId: string, mode: "delivery" | "immediate") => {
-    setUpdatingCapiModeId(connId);
-    setActionError(null);
-    setNotice(null);
-    try {
-      const db = getDb();
-      await updateDoc(doc(db, "workspaces", workspaceId, "shopifyConnections", connId), {
-        capiMode: mode,
-      });
-      setNotice(
-        mode === "immediate"
-          ? "⚡ Mode Testing Produit activé : chaque commande Azify enverra immédiatement l'événement Purchase à Meta CAPI !"
-          : "🛡️ Mode COD Afrique standard activé : l'événement Purchase sera envoyé uniquement lors de la livraison réelle."
-      );
-    } catch (err) {
-      const f = formatFirebaseError(err);
-      setActionError(`${f.title} : ${f.message}`);
-    } finally {
-      setUpdatingCapiModeId(null);
     }
   };
 
@@ -1299,46 +1279,40 @@ export default function AzifyFluxManager({
                           <span>{isTesting ? "Test en cours…" : "Tester l'API directe"}</span>
                         </button>
                       </div>
-                      {/* Mode de Déclenchement Meta CAPI (Testing Produit vs COD Strict) */}
+                      {/* Propriétaire des événements Meta : réglé au niveau de l'équipe */}
                       <div className="mt-2.5 rounded-lg border border-surface-border bg-surface-raised p-3 text-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <span className="text-xs font-bold text-slate-200 block">
-                              Mode de déclenchement Meta CAPI (Pixel) :
+                              Événements Meta de cette boutique :
                             </span>
                             <span className="text-[11px] text-slate-400">
-                              {conn.capiMode === "immediate"
-                                ? "⚡ Mode Testing Produit actif : l'événement Purchase est envoyé immédiatement dès validation du panier sur Azify."
-                                : "🛡️ Mode COD Afrique standard : l'événement Purchase est envoyé uniquement quand le livreur encaisse le cash."}
+                              {metaEventOwner === "waritrack"
+                                ? "🛡️ WariTrack envoie Purchase à la livraison réelle et Confirmé au closing."
+                                : metaEventOwner === "azify"
+                                  ? "🎯 Azify envoie tous les événements. WariTrack reste muet et transmet le statut de livraison."
+                                  : "⏸️ Aucun événement Meta n'est envoyé. Vérifiez la configuration d'Azify."}
                             </span>
                           </div>
-                          <div className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface p-1">
-                            <button
-                              type="button"
-                              disabled={updatingCapiModeId === conn.id}
-                              onClick={() => handleUpdateCapiMode(conn.id, "delivery")}
-                              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${
-                                conn.capiMode !== "immediate"
-                                  ? "bg-slate-700 text-white shadow-xs"
-                                  : "text-slate-400 hover:text-slate-200"
-                              }`}
-                            >
-                              🛡️ COD (Livraison)
-                            </button>
-                            <button
-                              type="button"
-                              disabled={updatingCapiModeId === conn.id}
-                              onClick={() => handleUpdateCapiMode(conn.id, "immediate")}
-                              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${
-                                conn.capiMode === "immediate"
-                                  ? "bg-amber-600 text-white shadow-xs"
-                                  : "text-slate-400 hover:text-slate-200"
-                              }`}
-                            >
-                              ⚡ Testing Produit (Achat Direct)
-                            </button>
-                          </div>
+                          <span
+                            className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-bold ${
+                              metaEventOwner === "waritrack"
+                                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                                : metaEventOwner === "azify"
+                                  ? "border-indigo-500/30 bg-indigo-500/10 text-indigo-300"
+                                  : "border-slate-500/30 bg-slate-500/10 text-slate-300"
+                            }`}
+                          >
+                            {metaEventOwner === "waritrack"
+                              ? "WariTrack"
+                              : metaEventOwner === "azify"
+                                ? "Azify"
+                                : "Aucun"}
+                          </span>
                         </div>
+                        <p className="mt-1.5 text-[10px] text-slate-500">
+                          Ce mode se règle dans Paramètres → Meta CAPI. Un seul émetteur par équipe, aucun double envoi.
+                        </p>
                       </div>
 
                       <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">

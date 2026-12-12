@@ -34,6 +34,7 @@ import {
 import OrderReceipt3DModal from "../components/OrderReceipt3DModal";
 import WhatsAppIcon from "../components/WhatsAppIcon";
 import { formatFirebaseError } from "../lib/firebaseErrors";
+import { resolveMetaEventOwner } from "../lib/metaOwnership";
 
 interface CommandesProps {
   workspaceId: string;
@@ -1455,6 +1456,24 @@ function OrderDetail({
               {(() => {
                 const effSource = getEffectiveTrafficSource(order);
                 const capiEligible = isMetaCapiEligible(order);
+                const owner = resolveMetaEventOwner(team?.metaCapiConfig);
+                const sentByAzify =
+                  order.capiSentBy === "azify" ||
+                  String((order as any).metaEventSent || "").toLowerCase() === "purchase";
+                const metaStatus = !capiEligible
+                  ? { label: "Isolé du Pixel (Non envoyé à Meta)", tone: "text-amber-400" }
+                  : order.capiSent
+                    ? {
+                        label: sentByAzify
+                          ? "Envoyé par Azify (Purchase)"
+                          : "Envoyé par WariTrack (Purchase)",
+                        tone: "text-emerald-400",
+                      }
+                    : owner === "azify"
+                      ? { label: "En attente d'Azify (Purchase)", tone: "text-indigo-300" }
+                      : owner === "none"
+                        ? { label: "Aucun envoi (mode désactivé)", tone: "text-slate-400" }
+                        : { label: "Éligible WariTrack (Purchase / Confirmé)", tone: "text-emerald-400" };
                 return (
                   <div className="mt-2 space-y-2 rounded-lg border border-surface-border bg-surface p-3">
                     <div className="flex items-center justify-between">
@@ -1489,14 +1508,15 @@ function OrderDetail({
                     <div className="space-y-1 text-xs">
                       <div className="flex justify-between gap-2 text-slate-400">
                         <span>Statut Meta CAPI :</span>
-                        <span className={!capiEligible ? "text-amber-400 font-medium" : "text-emerald-400 font-medium"}>
-                          {!capiEligible
-                            ? "Isolé du Pixel (Non envoyé à Meta)"
-                            : order.capiSent
-                            ? "Envoyé à Meta (Purchase)"
-                            : "Éligible Meta CAPI (Purchase / Confirmé)"}
-                        </span>
+                        <span className={`font-medium ${metaStatus.tone}`}>{metaStatus.label}</span>
                       </div>
+
+                      {order.metaConflict === "azify_purchase_detected" && (
+                        <div className="rounded border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-[11px] text-rose-200">
+                          ⚠️ Azify a envoyé Purchase alors que WariTrack est émetteur. Vérifiez le mode de
+                          tracking de l'équipe.
+                        </div>
+                      )}
 
                       {order.shopifyData?.fbc && (
                         <div className="flex justify-between gap-2 text-slate-400">

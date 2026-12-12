@@ -1,10 +1,11 @@
-import { useState, useEffect } from "react";
-import { doc, onSnapshot, updateDoc, deleteDoc } from "firebase/firestore";
+import { useState, useEffect, useMemo } from "react";
+import { doc, onSnapshot, updateDoc, deleteDoc, setDoc } from "firebase/firestore";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import { getDb, ConfirmDialog } from "@ecomcod/shared";
-import type { Team, MetaCapiConfig } from "@ecomcod/shared";
-import { Share2, Link2, Copy, Check, RefreshCw, Sparkles, X, Activity } from "lucide-react";
+import type { Team, MetaCapiConfig, MetaEventOwner, Order } from "@ecomcod/shared";
+import { Share2, Link2, Copy, Check, RefreshCw, Sparkles, X, Activity, ShieldCheck } from "lucide-react";
 import { formatFirebaseError } from "../lib/firebaseErrors";
+import { resolveMetaEventOwner, countAzifyPurchaseEvidence } from "../lib/metaOwnership";
 
 declare global {
   interface Window {
@@ -19,6 +20,7 @@ interface MetaCapiConnectorProps {
   workspaceId: string;
   team: Team;
   allTeams?: Team[];
+  orders?: Order[];
   onConfigSaved?: (newConfig: MetaCapiConfig) => void;
 }
 
@@ -105,7 +107,7 @@ async function fetchDirectMetaPixels(
   });
 }
 
-export default function MetaCapiConnector({ workspaceId, team, allTeams = [], onConfigSaved }: MetaCapiConnectorProps) {
+export default function MetaCapiConnector({ workspaceId, team, allTeams = [], orders = [], onConfigSaved }: MetaCapiConnectorProps) {
   const [fbSdkLoaded, setFbSdkLoaded] = useState(false);
   const [loggingIn, setLoggingIn] = useState(false);
   const [userToken, setUserToken] = useState<string | null>(null);
@@ -205,6 +207,9 @@ export default function MetaCapiConnector({ workspaceId, team, allTeams = [], on
   // Manual fallback state
   const [manualPixelId, setManualPixelId] = useState(team.metaCapiConfig?.pixelId || "");
   const [manualToken, setManualToken] = useState("");
+
+  // Propriétaire des événements Meta (waritrack / azify / none)
+  const [savingOwner, setSavingOwner] = useState<MetaEventOwner | null>(null);
 
   // Sync state whenever team changes (per-team isolation)
   useEffect(() => {
@@ -679,6 +684,84 @@ export default function MetaCapiConnector({ workspaceId, team, allTeams = [], on
 
   const isAlreadyConfigured = Boolean(team.metaCapiConfig?.enabled && team.metaCapiConfig?.pixelId);
 
+  const currentOwner = resolveMetaEventOwner(team.metaCapiConfig);
+  const azifyEvidence = useMemo(
+    () => countAzifyPurchaseEvidence(orders, team.id, Date.now() - 30 * 24 * 3600 * 1000),
+    [orders, team.id]
+  );
+  const ownerConfigured = Boolean(team.metaCapiConfig?.eventOwner);
+
+  const handleSaveEventOwner = async (owner: MetaEventOwner) => {
+    setSavingOwner(owner);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const baseConfig: MetaCapiConfig = {
+        enabled: false,
+        pixelId: "",
+        ...(team.metaCapiConfig || {}),
+      };
+      delete (baseConfig as any).accessToken;
+      const nextConfig: MetaCapiConfig = {
+        ...baseConfig,
+        eventOwner: owner,
+        eventOwnerSource: "manual",
+        eventOwnerUpdatedAt: Date.now(),
+      };
+      await setDoc(
+        doc(getDb(), "workspaces", workspaceId, "teams", team.id),
+        { metaCapiConfig: nextConfig },
+        { merge: true }
+      );
+      setSuccessMsg(
+        owner === "azify"
+          ? "✓ Azify est propriétaire des événements Meta. WariTrack n'enverra plus rien."
+          : owner === "waritrack"
+            ? "✓ WariTrack envoie Purchase à la livraison et Confirmé au closing."
+            : "✓ Aucun événement Meta ne sera envoyé par WariTrack."
+      );
+      if (onConfigSaved) onConfigSaved(nextConfig);
+    } catch (err: any) {
+      const f = formatFirebaseError(err);
+      setError(`${f.title} : ${f.message}`);
+    } finally {
+      setSavingOwner(null);
+    }
+  };
+
+  const ownerLabel =
+    currentOwner === "azify"
+      ? "Azify"
+      : currentOwner === "waritrack"
+        ? "WariTrack"
+        : "Aucun envoi";
+
+  const ownerOptions: Array<{
+    value: MetaEventOwner;
+    title: string;
+    desc: string;
+    icon: string;
+  }> = [
+    {
+      value: "waritrack",
+      title: "WariTrack",
+      desc: "Purchase à la livraison + Confirmé au closing. Azify doit rester en Lead uniquement.",
+      icon: "🛡️",
+    },
+    {
+      value: "azify",
+      title: "Azify",
+      desc: "Azify envoie tout. WariTrack n'envoie rien et transmet le signal de livraison.",
+      icon: "🎯",
+    },
+    {
+      value: "none",
+      title: "Aucun",
+      desc: "Aucun événement Meta. Utile en pause ou en test sans pixel.",
+      icon: "⏸️",
+    },
+  ];
+
   return (
     <div className="space-y-4 rounded-xl border border-surface-border bg-surface p-4">
       <div className="flex items-start justify-between">
@@ -697,6 +780,102 @@ export default function MetaCapiConnector({ workspaceId, team, allTeams = [], on
             Envoie automatiquement les événements d'achat (Purchase) à Meta lors de la livraison réelle pour optimiser vos pubs Facebook/Instagram.
           </p>
         </div>
+      </div>
+
+      {/* Propriétaire unique des événements Meta : anti-double envoi */}
+      <div className="rounded-xl border border-surface-border bg-surface-raised p-3.5 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-brand" />
+              <p className="text-xs font-semibold text-slate-200">Qui envoie les événements Meta ?</p>
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                  currentOwner === "azify"
+                    ? "border-indigo-500/30 bg-indigo-500/10 text-indigo-300"
+                    : currentOwner === "waritrack"
+                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                      : "border-slate-500/30 bg-slate-500/10 text-slate-300"
+                }`}
+              >
+                {ownerLabel}
+                {!ownerConfigured ? " · à confirmer" : ""}
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] text-slate-400">
+              Un seul émetteur par équipe. C'est ce réglage qui garantit l'absence de double Purchase.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {ownerOptions.map((opt) => {
+            const active = currentOwner === opt.value;
+            const busy = savingOwner === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                disabled={Boolean(savingOwner)}
+                onClick={() => handleSaveEventOwner(opt.value)}
+                className={`relative rounded-lg border p-3 text-left transition-all disabled:opacity-60 cursor-pointer ${
+                  active
+                    ? "border-brand bg-brand/10"
+                    : "border-surface-border bg-surface hover:border-slate-500"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-200">
+                    {opt.icon} {opt.title}
+                  </span>
+                  {active ? (
+                    <Check className="h-3.5 w-3.5 shrink-0 text-brand" />
+                  ) : busy ? (
+                    <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-slate-400" />
+                  ) : null}
+                </div>
+                <p className="mt-1 text-[11px] leading-snug text-slate-400">{opt.desc}</p>
+              </button>
+            );
+          })}
+        </div>
+
+        {currentOwner === "waritrack" && azifyEvidence > 0 && (
+          <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-[11px] text-rose-200">
+            ⚠️ <strong>{azifyEvidence} commande(s) récente(s)</strong> portent la preuve qu'Azify a déjà
+            envoyé Purchase. En mode WariTrack, un double envoi reste possible. Passez Azify en{" "}
+            <strong>Lead uniquement</strong> ou choisissez le mode Azify.
+            <button
+              type="button"
+              onClick={() => handleSaveEventOwner("azify")}
+              className="ml-1 font-bold underline"
+            >
+              Corriger
+            </button>
+          </div>
+        )}
+        {currentOwner === "azify" && azifyEvidence > 0 && (
+          <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-[11px] text-emerald-200">
+            ✓ Cohérent : Azify envoie Purchase, WariTrack reste muet.
+          </div>
+        )}
+        {currentOwner === "azify" && isAlreadyConfigured && (
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] text-amber-200">
+            Le pixel reste connecté à WariTrack, mais <strong>aucun événement ne sera envoyé</strong>.
+            Vous pouvez le déconnecter pour éviter toute confusion.
+          </div>
+        )}
+        {currentOwner === "waritrack" && !isAlreadyConfigured && (
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px] text-amber-200">
+            Mode WariTrack sélectionné, mais aucun pixel actif : aucun événement ne partira.
+            Connectez un pixel ci-dessous.
+          </div>
+        )}
+        {currentOwner === "none" && (
+          <div className="rounded-lg border border-slate-500/30 bg-slate-500/10 p-2.5 text-[11px] text-slate-300">
+            Aucun événement Meta ne sera envoyé. Vérifiez qu'Azify est également désactivé pour cette équipe.
+          </div>
+        )}
       </div>
 
       {/* ÉTAT 1 : Déjà connecté et actif */}
