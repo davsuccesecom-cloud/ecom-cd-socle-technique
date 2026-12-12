@@ -30,6 +30,7 @@ export * from "./hooks/useWhiteLabel";
 export { default as NotificationBell } from "./components/NotificationBell";
 export { default as PushToast } from "./components/PushToast";
 export { default as PushPermissionPrompt } from "./components/PushPermissionPrompt";
+export { default as PwaInstallPrompt } from "./components/PwaInstallPrompt";
 export { default as ConfirmDialog } from "./components/ConfirmDialog";
 export { default as AutoResizeTextarea } from "./components/AutoResizeTextarea";
 

@@ -1,8 +1,10 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
+import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { Menu } from "lucide-react";
 import {
   CLOSEUSE_PRIORITY_STATUSES,
   CLOSEUSE_STATUS_LABELS,
+  getDb,
   useCallInProgress,
   useOrders,
   useRegisterPushNotifications,
@@ -13,6 +15,7 @@ import {
   useWhiteLabel,
   NotificationBell,
   PushPermissionPrompt,
+  PwaInstallPrompt,
   PushToast,
   type CloseuseStatus,
   type CloseuseUpdateExtras,
@@ -27,7 +30,9 @@ interface DashboardProps {
 }
 
 export default function Dashboard({ workspaceId, teamId, closeuseId }: DashboardProps) {
-  const { orders, loading } = useOrders({ workspaceId, teamId });
+  // Chaque closeuse ne voit QUE ses propres commandes (les commandes non
+  // assignées sont dispatchées automatiquement à une closeuse par le backend).
+  const { orders, loading } = useOrders({ workspaceId, teamId, closeuseId });
   const { team } = useTeam(workspaceId, teamId);
   const { users: livreurs } = useTeamUsers(workspaceId, teamId, "livreur");
   const { startCall, endCall } = useCallInProgress(workspaceId);
@@ -54,16 +59,35 @@ export default function Dashboard({ workspaceId, teamId, closeuseId }: Dashboard
     ? CLOSEUSE_STATUS_LABELS[activeSecondary]
     : whiteLabel?.closeuseTitle || "Mes commandes";
 
-  // Compteur de colis en cours par livreur pour aider à équilibrer la charge lors du choix
-  const activeDeliveriesByLivreur = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const o of orders) {
-      if (o.statutCloseuse === "en_cours" && o.livreurId && o.statutLivreur !== "livre") {
-        counts[o.livreurId] = (counts[o.livreurId] || 0) + 1;
+  // Charge réelle de chaque livreur à l'échelle de l'équipe.
+  // La liste de commandes de la closeuse est personnelle, mais le choix du
+  // livreur doit refléter la charge de TOUTE l'équipe (pas seulement la sienne).
+  const [activeDeliveriesByLivreur, setActiveDeliveriesByLivreur] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!workspaceId || !teamId) return;
+    const q = query(
+      collection(getDb(), "workspaces", workspaceId, "orders"),
+      where("teamId", "==", teamId),
+      where("statutCloseuse", "==", "en_cours")
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const counts: Record<string, number> = {};
+        snap.forEach((d) => {
+          const o = d.data() as { livreurId?: string | null; statutLivreur?: string | null };
+          if (o.livreurId && o.statutLivreur !== "livre") {
+            counts[o.livreurId] = (counts[o.livreurId] || 0) + 1;
+          }
+        });
+        setActiveDeliveriesByLivreur(counts);
+      },
+      () => {
+        // Non bloquant : on garde les derniers compteurs connus.
       }
-    }
-    return counts;
-  }, [orders]);
+    );
+    return () => unsub();
+  }, [workspaceId, teamId]);
 
   const scrollToOrder = (orderId: string) => {
     setTimeout(() => {
@@ -204,6 +228,8 @@ export default function Dashboard({ workspaceId, teamId, closeuseId }: Dashboard
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-900 pb-10 text-slate-900 dark:text-slate-100 transition-colors">
+      <PwaInstallPrompt />
+
       <header className="sticky top-0 z-20 flex min-h-[52px] items-center justify-between border-b border-slate-100 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1">
         <button
           type="button"

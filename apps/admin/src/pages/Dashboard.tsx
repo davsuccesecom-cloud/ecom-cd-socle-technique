@@ -12,6 +12,7 @@ import {
   useWhiteLabel,
   PushToast,
   PushPermissionPrompt,
+  PwaInstallPrompt,
 } from "@ecomcod/shared";
 import type { CloseuseStatus, CodCountryInsight, Order } from "@ecomcod/shared";
 import {
@@ -619,6 +620,7 @@ MÉTHODE ATTENDUE
 
   return (
     <div className="min-h-screen bg-surface md:flex">
+      <PwaInstallPrompt />
       <Sidebar
         active={page}
         userEmail={userEmail}

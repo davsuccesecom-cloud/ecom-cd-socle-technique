@@ -9,6 +9,7 @@ import {
   useWhiteLabel,
   NotificationBell,
   PushPermissionPrompt,
+  PwaInstallPrompt,
   PushToast,
   getDb,
   type LivreurUpdateExtras,
@@ -148,6 +149,8 @@ export default function Dashboard({ workspaceId, teamId, livreurId }: DashboardP
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-900 pb-10 text-slate-900 dark:text-slate-100 transition-colors">
+      <PwaInstallPrompt />
+
       <header className="sticky top-0 z-20 flex min-h-[52px] items-center justify-between border-b border-slate-100 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-1">
         <div className="min-w-0 flex items-center gap-2">
           {brandLogoUrl && (
